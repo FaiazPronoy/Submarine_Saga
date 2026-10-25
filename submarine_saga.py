@@ -1,24 +1,14 @@
-# Submarine Saga
-# Copyright (c) 2024-2026 Faiaz Abrar Zaman Pronoy and Sinthia Khandoker.
-# All rights reserved. See LICENSE. CSE423 Computer Graphics, BRAC University.
-
 __author__ = "Faiaz Abrar Zaman Pronoy, Sinthia Khandoker"
 __copyright__ = ("Copyright (c) 2024-2026 Faiaz Abrar Zaman Pronoy and Sinthia Khandoker. "
                  "All rights reserved.")
 CREDIT_LINE = "(c) 2024-2026  Faiaz Abrar Zaman Pronoy  &  Sinthia Khandoker  -  All rights reserved"
 
-# OpenGL Imports
 import OpenGL
-# PyOpenGL asks the driver for an error after every single call by default.
-# The game makes a few thousand calls a frame and has none to report, so the
-# check is switched off, and it is worth several frames a second.
 OpenGL.ERROR_CHECKING = False
 from OpenGL.GL import *
 from OpenGL.GLUT import *
 from OpenGL.GLU import *
 
-# Standard Library Imports
-import hashlib
 import json
 import math
 import os
@@ -30,24 +20,20 @@ import wave
 
 from math import pi, sin, cos
 
-# Window Dimensions
 W_Width, W_Height = 1366, 768
 
-# The world is drawn in these coordinates and stretched to whatever size the
-# window happens to be, so the game does not break if the window is resized.
 WORLD_L, WORLD_R = -683, 683
 WORLD_B, WORLD_T = -384, 384
 
-SURFACE_Y = 230          # where the sky stops and the water starts
-SEABED_Y = -300          # top of the sand
+SURFACE_Y = 230
+SEABED_Y = -300
 FONT = GLUT_BITMAP_HELVETICA_18
 FONT_SMALL = GLUT_BITMAP_HELVETICA_12
 FONT_BIG = GLUT_BITMAP_TIMES_ROMAN_24
 
-# Game States
 STATE_MENU, STATE_PLAY, STATE_ROUND_OVER, STATE_MATCH_OVER, STATE_SINKING = 0, 1, 2, 3, 4
 STATE_INTRO = 5
-state = STATE_INTRO               # the game opens on the intro, then the title screen
+state = STATE_INTRO
 game_over = False
 paused = False
 restart_game = False
@@ -63,39 +49,30 @@ round_over_at = 0.0
 announcement = ""
 announce_until = 0.0
 
-# Who is playing. On the title screen the first row is one player against
-# the computer and the second is two players on one keyboard.
 vs_cpu = True
-cpu_level = 1                  # EASY, NORMAL or HARD: an index into CPU_LEVELS and
-                               # LEVEL_RULES, chosen for both one and two players
-menu_choice = 0                # which title screen row is highlighted
-MENU_ROWS = 3                  # vs CPU, two players, how to play
+cpu_level = 1
+menu_choice = 0
+MENU_ROWS = 3
 show_help = False
-help_paused = False            # the help screen paused the game, so closing it resumes
+help_paused = False
 sound_on = True
 
-# Round pacing. A round opens with a short READY so both players can find
-# their submarine before anything can hit them, and after SUDDEN_DEATH_AT
-# seconds the sea gets busier so no round drags on for ever.
 READY_TIME = 1.6
 SUDDEN_DEATH_AT = 60.0
-round_clock = 0.0              # seconds since GO; negative during READY
+round_clock = 0.0
 
-# Hit feedback: a hit freezes the action for a blink, and the final hit of a
-# round plays out in slow motion.
 HITSTOP = 0.07
 SLOWMO_TIME = 1.1
 SLOWMO_SCALE = 0.35
 hitstop = 0.0
 slowmo = 0.0
-popups = []                    # floating text: [text, x, y, colour, life, max life]
+popups = []
 
-# Timing
 start_time1 = time.time()
 start_time2 = time.time() + 3
-tor_time1 = time.time() - 2          # when each player last fired a light torpedo
+tor_time1 = time.time() - 2
 tor_time2 = time.time() - 2
-heavy_time = {1: time.time() - 9, 2: time.time() - 9}    # ...and a heavy one
+heavy_time = {1: time.time() - 9, 2: time.time() - 9}
 decoy_time = {1: time.time() - 20, 2: time.time() - 20}
 last_frame = time.time()
 last_spawn_time = time.time()
@@ -105,46 +82,31 @@ spawn_interval = 6.0
 fps_shown = 0.0
 _fps_frames, _fps_clock = 0, time.time()
 
-# Speeds  (now per second, not per key press, so movement is frame rate independent)
 speed_rain = 260
-SUB_ACCEL = 1900.0        # how hard a submarine pushes
-SUB_MAX = 430.0           # top speed
-SUB_DRAG = 1.4            # water resistance on an axis you are pushing along
-SUB_BRAKE = 4.2           # ...and on one you have let go of, so it settles
-TURN_BOOST = 1.7          # extra thrust when pushing against your own motion
+SUB_ACCEL = 1900.0
+SUB_MAX = 430.0
+SUB_DRAG = 1.4
+SUB_BRAKE = 4.2
+TURN_BOOST = 1.7
 DASH_SPEED = 900.0
 DASH_TIME = 0.2
 DASH_COOLDOWN = 2.0
 speed_rad = 0.015
 fall_speed = 210
 
-# Aiming. The tube has its own angle, separate from which way the submarine
-# is moving: the keys swing it towards the direction they point, at AIM_TURN
-# radians a second, and letting go leaves it where it is. So an angle can be
-# set, and then held while you stop, dodge or back away.
 AIM_TURN = 4.5
-# a shot within this angle of the other submarine is nudged onto it, so a
-# diagonal shot does not need the keys to land on the exact degree
 AIM_ASSIST = math.radians(9)
 
-# Two kinds of torpedo. The light one is quick to reload and runs straight;
-# the heavy one takes three times as long, hits three times as hard, turns
-# gently towards its target, and its blast still hurts on a near miss.
 WEAPONS = {
-    # slow enough to see one coming and get out of the way: a light torpedo
-    # takes about three seconds to cross the map
     'light': {'speed': 430.0, 'reload': 0.6, 'damage': 1, 'scale': 1.0,
               'turn': 0.0, 'blast': 0},
     'heavy': {'speed': 300.0, 'reload': 3.0, 'damage': 3, 'scale': 1.45,
               'turn': 0.8, 'blast': 80},
 }
-# What each level plays with. EASY is the plain game, one kind of torpedo;
-# NORMAL adds the heavy torpedo, running straight; HARD makes it home and
-# blast, and gives both sides the decoy to answer it with.
 LEVEL_RULES = [
-    {'heavy': False, 'homing': False, 'blast': False, 'decoy': False},   # EASY
-    {'heavy': True, 'homing': False, 'blast': False, 'decoy': False},    # NORMAL
-    {'heavy': True, 'homing': True, 'blast': True, 'decoy': True},       # HARD
+    {'heavy': False, 'homing': False, 'blast': False, 'decoy': False},
+    {'heavy': True, 'homing': False, 'blast': False, 'decoy': False},
+    {'heavy': True, 'homing': True, 'blast': True, 'decoy': True},
 ]
 
 
@@ -159,44 +121,34 @@ def rule(name):
     return LEVEL_RULES[cpu_level][name]
 
 
-RAPID_FACTOR = 0.5        # rapid fire halves both reloads
+RAPID_FACTOR = 0.5
 LAST_STAND_RELOAD = 0.65
 
-# A decoy is a noise maker left in the water. A heavy torpedo homes on noise,
-# so it goes for the decoy instead of the submarine that dropped it.
 DECOY_TIME = 4.0
 DECOY_COOLDOWN = 9.0
 
 MAX_LIFE = 10
-LAST_STAND_AT = 2         # at this much life or less you swim and reload faster
+LAST_STAND_AT = 2
 MINE_DAMAGE = 2
 BOMB_DAMAGE = 2
 SHARK_DAMAGE = 1
 HEALTH_PICKUP = 3
 
-# Collision sizes, all measured off the art, so a near miss on screen is a
-# near miss in the maths. They live together here rather than at the call
-# sites, because they only make sense next to each other.
-HULL_R = 25              # the round nose and tail caps, as drawn
-TORPEDO_R = 7            # half the width of a light torpedo body
-TORPEDO_NOSE = 26        # centre to the tip of the nose
-TORPEDO_TAIL = 24        # centre to the end of the fins
-                         # (a heavy torpedo is all three times its scale)
+HULL_R = 25
+TORPEDO_R = 7
+TORPEDO_NOSE = 26
+TORPEDO_TAIL = 24
 BOMB_R = 9
 MINE_R = 18
-# the shark is drawn 90 long, so it is three circles along its body rather
-# than one at the centre that leaves the snout outside its own hit box.
-# (offset ahead of the centre, radius)
 SHARK_CIRCLES = ((28, 16), (0, 17), (-26, 13))
-PICKUP_GRAB = 14         # added to the pickup's own radius
-PICKUP_LINGER = 6.0      # a pickup that reaches the bottom waits this long
+PICKUP_GRAB = 14
+PICKUP_LINGER = 6.0
 SHIELD_TIME = 9.0
 RAPID_TIME = 6.0
 BOOST_TIME = 7.0
-IFRAMES = 0.35           # no second hit until the flash has faded
-BANNER_GRACE = 0.7       # a result screen ignores input for this long
+IFRAMES = 0.35
+BANNER_GRACE = 0.7
 
-# Player, Submarines, and Entities
 player = None
 submarines = []
 bubbles = []
@@ -212,7 +164,6 @@ shake = 0.0
 shake_x = 0.0
 shake_y = 0.0
 
-# Boat and Bombs
 boatx = 80
 boaty = 233
 bombs = [[-65 + i * 40, boaty + 20] for i in range(4)]
@@ -221,9 +172,6 @@ theta = random.randrange(-30, 31)
 bomb_vx = [theta * 2.4 - 90, theta * 2.4 - 30, theta * 2.4 + 30, theta * 2.4 + 90]
 bomb_delay = 0.8
 
-# ------------------------------------------------------------------ palette --
-# Two palettes, one for day and one for night. Everything that changes with the
-# time of day reads from PAL so there is one place to edit.
 DAY = {
     'sky_top': (0.29, 0.60, 0.86), 'sky_bottom': (0.68, 0.85, 0.95),
     'water_top': (0.10, 0.55, 0.80), 'water_bottom': (0.01, 0.10, 0.26),
@@ -242,7 +190,6 @@ NIGHT = {
 }
 PAL = dict(DAY)
 
-# each player gets their own hull colour so they can tell themselves apart
 TEAM = {
     1: {'hull': (0.11, 0.42, 0.36), 'hull_dark': (0.06, 0.26, 0.23),
         'trim': (0.94, 0.76, 0.25), 'name': 'MARKAVA'},
@@ -250,7 +197,6 @@ TEAM = {
         'trim': (0.98, 0.62, 0.28), 'name': 'DESTROYER'},
 }
 
-# Submarine 11
 list1 = [[-530, 180], [-630, 180], [-630, 130], [-530, 130]]
 list2 = [[-660, 165], [-680, 165], [-680, 145], [-660, 145], [-655, 155]]
 list3 = [[-550, 200], [-580, 200], [-610, 180], [-550, 180]]
@@ -260,7 +206,6 @@ list6 = [[-570, 130], [-610, 130], [-610, 115], [-570, 115], [-555, 122.5]]
 circle1 = [-580, 155]
 circle2 = [-615, 155]
 
-# Submarine 22
 list11 = [[530, 180], [630, 180], [630, 130], [530, 130]]
 list22 = [[660, 165], [680, 165], [680, 145], [660, 145], [655, 155]]
 list33 = [[550, 200], [580, 200], [610, 180], [550, 180]]
@@ -274,17 +219,11 @@ background_list = None
 wreck_list = None
 
 
-# The part of the window the world is drawn into. The world keeps its own
-# shape at any window size, with black bars on whichever sides are left over,
-# so a circle stays a circle when the window is maximised. PIXEL_SCALE is
-# window pixels per world unit, which every point size is multiplied by.
 VIEW_X, VIEW_Y, VIEW_W, VIEW_H = 0, 0, W_Width, W_Height
 PIXEL_SCALE = 1.0
 
 
 def fit_viewport(width, height):
-    """Viewport mapping: the largest rectangle of the world's aspect ratio that
-    fits the window, centred in it."""
     global VIEW_X, VIEW_Y, VIEW_W, VIEW_H, PIXEL_SCALE
     world_w, world_h = WORLD_R - WORLD_L, WORLD_T - WORLD_B
     PIXEL_SCALE = min(width / world_w, height / world_h)
@@ -295,40 +234,18 @@ def fit_viewport(width, height):
 
 
 def convert_coordinate(x, y):
-    """Window pixels to world units, with the screen shake taken into account.
-
-    GLUT counts y down from the top of the window and OpenGL up from the
-    bottom, and the world only fills the viewport, not the whole window.
-    """
     top = W_Height - (VIEW_Y + VIEW_H)
     return (((x - VIEW_X) / VIEW_W) * (WORLD_R - WORLD_L) + WORLD_L + shake_x,
             WORLD_T - ((y - top) / VIEW_H) * (WORLD_T - WORLD_B) + shake_y)
 
 
 def point_px(size):
-    """A point size in world units, as window pixels.
-
-    Fills are rows of points `size` units apart, so at any window size the
-    points have to grow with the world or the gaps between them show as a
-    grid. Rounded up, so neighbours always meet.
-    """
     return max(1.0, math.ceil(size * PIXEL_SCALE - 1e-6))
 
 
-# ====================================================================== #
-#  Point batching
-#
-#  Everything on screen is drawn with glBegin(GL_POINTS) and glVertex2f,
-#  through the midpoint algorithms below. The original opened and closed a
-#  glBegin/glEnd block for every single point, which held the game at about
-#  12 frames a second. Points are now collected into runs of the same colour
-#  and size, and each run is one glBegin/glEnd. The drawing order is kept
-#  exactly, so what ends up on screen is identical.
-# ====================================================================== #
-
 _cur_color = (1.0, 1.0, 1.0)
 _runs = []
-_compiling = False          # True while a display list is being recorded
+_compiling = False
 
 
 def set_color(c):
@@ -337,11 +254,6 @@ def set_color(c):
 
 
 def draw_points_batch(points, size):
-    """Adds to the run in progress when the colour and size match.
-
-    A chunk is either a plain list of (x, y), or a Placed shape: a shape
-    rasterised once and the offset it is to be drawn at.
-    """
     if points is None or len(points) == 0:
         return
     if _runs and _runs[-1][0] == _cur_color and _runs[-1][1] == size:
@@ -351,7 +263,6 @@ def draw_points_batch(points, size):
 
 
 def emit_points(points):
-    """The one place a vertex is sent: glBegin(GL_POINTS), glVertex2f, glEnd."""
     glBegin(GL_POINTS)
     for x, y in points:
         glVertex2f(x, y)
@@ -359,17 +270,6 @@ def emit_points(points):
 
 
 def flush_points():
-    """
-    Sends every collected run to OpenGL, in the order it was drawn.
-
-    Loose points go out as glVertex2f calls between glBegin(GL_POINTS) and
-    glEnd. A Placed shape goes out as its display list - the same glBegin,
-    glVertex2f and glEnd, recorded the first time the shape was drawn -
-    with glTranslatef moving it into place. That is what keeps the frame
-    rate: a Python call per vertex costs about a microsecond, and a frame
-    has tens of thousands of points, most of them in shapes that were drawn
-    the frame before as well.
-    """
     for color, size, chunks in _runs:
         glColor3f(color[0], color[1], color[2])
         glPointSize(point_px(size))
@@ -385,8 +285,6 @@ def flush_points():
                     glCallList(list_id)
                     glLoadIdentity()
                 else:
-                    # recording a display list: a list cannot be built inside
-                    # another, so the shape's points are written out in place
                     loose.extend((x + chunk.tx, y + chunk.ty) for x, y in chunk.shape.points)
             else:
                 loose.extend(chunk)
@@ -395,14 +293,7 @@ def flush_points():
     _runs.clear()
 
 
-# ---------------------------------------------------------- translation --
-# A shape is rasterised once, relative to its own origin, and kept. Drawing it
-# somewhere else is then a translation by (tx, ty), which is far cheaper than
-# running the scanline or the midpoint algorithm again every frame.
-
 class Shape:
-    """A point set relative to its own origin, and the display list that
-    draws it once it has been drawn."""
     __slots__ = ('points', 'list_id')
 
     def __init__(self, points):
@@ -417,7 +308,6 @@ class Shape:
 
 
 class Placed:
-    """A shape and where to draw it."""
     __slots__ = ('shape', 'tx', 'ty')
 
     def __init__(self, shape, tx, ty):
@@ -435,7 +325,6 @@ def translate(rel, tx, ty):
 
 
 def shape_list(shape):
-    """The shape's display list, recorded with glVertex2f the first time."""
     if shape.list_id is None:
         list_id = glGenLists(1)
         if not list_id:
@@ -451,11 +340,9 @@ _shape_cache = {}
 
 
 def cached_shape(key, build):
-    """build() is only called the first time a key is seen."""
     shape = _shape_cache.get(key)
     if shape is None:
         if len(_shape_cache) > 6000:
-            # a hull turning as it sinks makes a new key every frame
             for old in _shape_cache.values():
                 if old.list_id:
                     glDeleteLists(old.list_id, 1)
@@ -466,7 +353,6 @@ def cached_shape(key, build):
     return shape
 
 
-##---------------------Midpoint Line Algorithm---------------------------#
 def MidPointLine(x1, y1, x2, y2):
     points = []
     dx = x2 - x1
@@ -526,7 +412,6 @@ def convertToZone0(zone, x1, y1, x2, y2):
 
 
 def convertToZoneM(zone, points):
-    """Takes the zone 0 points back to the zone the line really lives in."""
     if zone == 0:
         out = [(x, y) for x, y in points]
     elif zone == 1:
@@ -546,17 +431,10 @@ def convertToZoneM(zone, points):
     return out
 
 
-#=========================================================================#
-
-#---------------Midpoint Circle Algorithm---------------------------#
-
 def MidPointCircle(rad):
     zone0 = []
     d_init = 1 - rad
     x_temp = 0
-    # <= not <, so the octant emits its 45 degree pixel. With < the point
-    # where x meets y is never plotted and every hollow circle ends up with
-    # eight notches on its diagonals.
     while x_temp <= rad:
         if d_init >= 0:
             d_init = d_init + 2 * x_temp - 2 * rad + 5
@@ -570,8 +448,6 @@ def MidPointCircle(rad):
     return zone0
 
 
-# The same radius comes up again and again every frame, so the result of the
-# algorithm above is kept rather than recomputed.
 _circle_cache = {}
 
 
@@ -604,7 +480,6 @@ _disc_cache = {}
 
 
 def disc_points(rad):
-    """Every point inside a circle of this radius, relative to its centre."""
     rad = int(rad)
     if rad < 1:
         rad = 1
@@ -640,15 +515,12 @@ def filled_circle_helper(x, y, rad, color):
 
 
 def line_points(x1, y1, x2, y2):
-    """Midpoint line between two integer points, through the zone conversion."""
     zone = findZone(x1, y1, x2, y2)
     a, b, c, d = convertToZone0(zone, x1, y1, x2, y2)
     return convertToZoneM(zone, MidPointLine(a, b, c, d))
 
 
 def draw_lines(color, x1, y1, x2, y2, s=2):
-    # the line is rasterised from the origin to (dx, dy) and then translated,
-    # so the same slope drawn anywhere on screen is only computed once
     x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
     dx, dy = x2 - x1, y2 - y1
     rel = cached_shape(('line', dx, dy), lambda: line_points(0, 0, dx, dy))
@@ -657,7 +529,6 @@ def draw_lines(color, x1, y1, x2, y2, s=2):
 
 
 def ring_points(rad):
-    """The eight octants of the midpoint circle, as one point set."""
     return [p for group in zone_converter(0, 0, circle_points(rad)) for p in group]
 
 
@@ -677,7 +548,6 @@ def draw_hollow_circle(x, y, rad, color, s=2):
 
 
 def draw_arc(x, y, rad, color, octants, s=2):
-    """Only some of the eight octants of a circle - half a circle is four."""
     rad = int(rad)
     key = ('arc', rad, tuple(octants))
     rel = cached_shape(key, lambda: [p for i, group in
@@ -688,7 +558,6 @@ def draw_arc(x, y, rad, color, octants, s=2):
 
 
 def draw_outline(color, vertices, s=2):
-    """Outline of a polygon, drawn edge by edge with the midpoint line."""
     for i in range(len(vertices)):
         x1, y1 = vertices[i]
         x2, y2 = vertices[(i + 1) % len(vertices)]
@@ -696,10 +565,6 @@ def draw_outline(color, vertices, s=2):
 
 
 def scanline_points(vertices, step):
-    """
-    The scanline fill itself: for every row, find where the edges cross it,
-    sort the crossings and fill between each pair (the even-odd rule).
-    """
     ys = [v[1] for v in vertices]
     y_lo, y_hi = int(min(ys)), int(max(ys))
     pts = []
@@ -723,15 +588,6 @@ def scanline_points(vertices, step):
 
 
 def fill_polygon(color, vertices, step=2):
-    """
-    Solid fill for a polygon, by scanline.
-
-    The original only ever drew the outline of the submarine and called it
-    filled, which is why the hulls looked like wireframes. Each scanline still
-    ends up as a run of GL_POINTS. The fill is worked out relative to the
-    first vertex and translated into place, so a hull that is only moving is
-    filled once rather than every frame.
-    """
     if len(vertices) < 3:
         return
     ox, oy = int(vertices[0][0]), int(vertices[0][1])
@@ -758,12 +614,6 @@ def mix(a, b, t):
 
 
 def fill_gradient(x_min, y_min, x_max, y_max, top_color, bottom_color, step=8):
-    """
-    A vertical gradient, one band of points per step.
-
-    Each band is one run of large points. A finer step looks no different on
-    screen and costs several times as much to draw.
-    """
     span = max(1.0, y_max - y_min)
     xs = list(range(int(x_min), int(x_max) + 1, step))
     for y in range(int(y_min), int(y_max) + 1, step):
@@ -787,19 +637,7 @@ def has_collided(box1, box2):
             box1.y + box1.height > box2.y)
 
 
-# ---------------------------------------------------------- geometry --
-# The collision tests below work on the same polygons and circles the hulls
-# are drawn from, so the edge of what you can see is the edge of what can be
-# hit - not a box drawn loosely round it.
-
 def seg_dist(ax, ay, bx, by, px, py):
-    """Shortest distance from a point to the segment (ax,ay)-(bx,by).
-
-    Torpedoes are checked against the path they covered this frame, not the
-    point they ended on. One moves 50 units in a frame at 20fps and the radii
-    involved are half that, so a test on the end point alone steps clean over
-    whatever it should have hit.
-    """
     dx, dy = bx - ax, by - ay
     if dx == 0.0 and dy == 0.0:
         return math.hypot(px - ax, py - ay)
@@ -813,14 +651,12 @@ def _cross(ox, oy, ax, ay, bx, by):
 
 
 def segments_cross(ax, ay, bx, by, cx, cy, dx, dy):
-    """True when segment AB and segment CD share a point."""
     d1 = _cross(cx, cy, dx, dy, ax, ay)
     d2 = _cross(cx, cy, dx, dy, bx, by)
     d3 = _cross(ax, ay, bx, by, cx, cy)
     d4 = _cross(ax, ay, bx, by, dx, dy)
     if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and d1 and d2 and d3 and d4:
         return True
-    # touching or collinear: fall back to the distances, which cover it
     return (seg_dist(cx, cy, dx, dy, ax, ay) < 1e-9 or seg_dist(cx, cy, dx, dy, bx, by) < 1e-9
             or seg_dist(ax, ay, bx, by, cx, cy) < 1e-9 or seg_dist(ax, ay, bx, by, dx, dy) < 1e-9)
 
@@ -833,7 +669,6 @@ def seg_seg_dist(ax, ay, bx, by, cx, cy, dx, dy):
 
 
 def point_in_polygon(px, py, poly):
-    """Ray casting: count how many edges a ray to the right of the point crosses."""
     inside = False
     n = len(poly)
     for i in range(n):
@@ -846,7 +681,6 @@ def point_in_polygon(px, py, poly):
 
 
 def seg_polygon_dist(ax, ay, bx, by, poly):
-    """Distance from a segment to a filled polygon; 0 when they overlap."""
     if point_in_polygon(ax, ay, poly) or point_in_polygon(bx, by, poly):
         return 0.0
     best = float('inf')
@@ -859,13 +693,6 @@ def seg_polygon_dist(ax, ay, bx, by, poly):
             break
     return best
 
-
-# ------------------------------------------------ Cohen-Sutherland clipping --
-# Each end of a line gets a four bit region code saying which side of the
-# clip rectangle it is off. Both codes 0: the line is inside. Codes sharing a
-# bit: both ends are off the same side, so the whole line is outside.
-# Otherwise one outside end is moved onto the edge it crosses, and the test
-# repeats. The sight uses it to clip the line of fire to the water.
 
 CS_INSIDE, CS_LEFT, CS_RIGHT, CS_BOTTOM, CS_TOP = 0, 1, 2, 4, 8
 
@@ -884,14 +711,13 @@ def region_code(x, y, xmin, ymin, xmax, ymax):
 
 
 def cohen_sutherland(x0, y0, x1, y1, xmin, ymin, xmax, ymax):
-    """The part of the line inside the rectangle, or None if there is none."""
     c0 = region_code(x0, y0, xmin, ymin, xmax, ymax)
     c1 = region_code(x1, y1, xmin, ymin, xmax, ymax)
     while True:
         if not (c0 | c1):
-            return x0, y0, x1, y1              # trivially accepted
+            return x0, y0, x1, y1
         if c0 & c1:
-            return None                        # trivially rejected
+            return None
         out = c0 if c0 else c1
         if out & CS_TOP:
             x, y = x0 + (x1 - x0) * (ymax - y0) / (y1 - y0), ymax
@@ -914,14 +740,6 @@ def rect_poly(x0, y0, x1, y1):
 
 
 def capsule_hits_shape(shape, ax, ay, bx, by, r):
-    """
-    Does a capsule - the segment AB grown by r on every side - touch a shape?
-
-    A shape is (box, polygons, circles), where box is its bounding box and is
-    only there to throw out the far away cases before the exact test runs.
-    A moving round thing sweeps out exactly a capsule over one frame, which is
-    why this one test serves every hazard in the game.
-    """
     (x0, y0, x1, y1), polys, circles = shape
     if (max(ax, bx) + r < x0 or min(ax, bx) - r > x1 or
             max(ay, by) + r < y0 or min(ay, by) - r > y1):
@@ -934,10 +752,6 @@ def capsule_hits_shape(shape, ax, ay, bx, by, r):
             return True
     return False
 
-
-# ====================================================================== #
-#  Background: sky, water, seabed, and the things that live in them
-# ====================================================================== #
 
 def draw_clouds(color, center, radius):
     pts = []
@@ -967,8 +781,6 @@ STATIC_CLOUDS = [
     (-640, 300, 25), (-615, 293, 19),
 ]
 
-# Seaweed roots, each with its own height and sway offset so they do not all
-# lean the same way.
 WEEDS = [(x, random.randint(45, 105), random.uniform(0, 6.28))
          for x in range(-660, 661, 47)]
 
@@ -983,8 +795,8 @@ def draw_seabed():
     draw_sand_grain()
 
 
-SAND_PATTERN = 0xC095436ED22E9A2E   # which grains are lighter (1) or darker (0)
-GRAIN_Y = -377                     # the middle of one band of the sand gradient
+SAND_PATTERN = 0xC095436ED22E9A2E
+GRAIN_Y = -377
 GRAIN_X0, GRAIN_STEP = -660, 9
 
 
@@ -993,8 +805,6 @@ def grain_bits():
 
 
 def draw_sand_grain():
-    """A row of fine grains along the bottom of the sand, each a shade
-    lighter or darker than the sand around it."""
     span = SEABED_Y - WORLD_B
     base = mix(PAL['sand_dark'], PAL['sand'], (GRAIN_Y - WORLD_B) / span)
     d = 6.0 / 255.0
@@ -1005,7 +815,6 @@ def draw_sand_grain():
 
 
 def draw_seaweed(t):
-    """Weeds bend with a slow sine, which is what makes the floor feel alive."""
     pts = []
     for base_x, height, phase in WEEDS:
         sway = sin(t * 1.1 + phase) * 14
@@ -1017,12 +826,6 @@ def draw_seaweed(t):
 
 
 def draw_light_rays(t):
-    """Shafts of light coming down from the surface. Cheap and very effective."""
-    # only a shade lighter than the water behind them, and slanted, so they
-    # read as light coming through the surface rather than painted bars.
-    # Two passes: a wide faint one, then a narrow brighter one inside it, so
-    # the edges fade instead of ending in a hard line. Every shaft is the same
-    # shape, so it is built once and translated to where each one sways to.
     for wide in (True, False):
         def build():
             pts = []
@@ -1062,7 +865,6 @@ def draw_sun_moon(t):
 
 
 def draw_surface(t):
-    """A wavy waterline instead of a hard edge between sky and sea."""
     pts = [(x, SURFACE_Y + sin(x * 0.017 + t * 1.7) * 5 + sin(x * 0.005 - t * 0.9) * 3)
            for x in range(WORLD_L, WORLD_R + 1, 4)]
     set_color(mix(PAL['water_top'], (1, 1, 1), 0.55))
@@ -1073,7 +875,6 @@ static_list = None
 
 
 def flush_compiled():
-    """flush_points() while a display list is being recorded."""
     global _compiling
     _compiling = True
     try:
@@ -1083,10 +884,6 @@ def flush_compiled():
 
 
 def create_static_list():
-    """
-    The HUD panels and the button chrome never move, so they are baked once
-    instead of being rebuilt out of points every frame.
-    """
     global static_list
     if static_list is not None:
         glDeleteLists(static_list, 1)
@@ -1101,8 +898,6 @@ def create_static_list():
 
 
 def create_wreck_list():
-    """The wreck never moves either, but it needs its own slot in the draw
-    order: behind the submarines, in front of the weeds."""
     global wreck_list
     if wreck_list is not None:
         glDeleteLists(wreck_list, 1)
@@ -1116,14 +911,11 @@ def create_wreck_list():
 
 
 def create_background_list():
-    """The sky, the water and the seabed never move, so they are baked once."""
     global background_list
     if background_list is not None:
         glDeleteLists(background_list, 1)
     background_list = glGenLists(1)
     if not background_list:
-        # glGenLists returns 0 when it cannot allocate; without this the
-        # background would silently never be drawn again
         return
     glNewList(background_list, GL_COMPILE)
     fill_gradient(WORLD_L, SURFACE_Y, WORLD_R, WORLD_T,
@@ -1136,10 +928,6 @@ def create_background_list():
     flush_compiled()
     glEndList()
 
-
-# ====================================================================== #
-#  Particles: explosions, sparks, torpedo trails
-# ====================================================================== #
 
 class Particle:
     def __init__(self, x, y, vx, vy, life, color, size=3, gravity=0.0):
@@ -1174,7 +962,6 @@ def update_particles(dt):
 
 
 def draw_particles():
-    """Grouped by colour so a burst is a handful of runs, not one per spark."""
     groups = {}
     for p in particles:
         f = p.life / p.max_life
@@ -1186,10 +973,6 @@ def draw_particles():
         set_color((r, g, b))
         draw_points_batch(pts, size)
 
-
-# ====================================================================== #
-#  Fish: background life, purely decorative
-# ====================================================================== #
 
 class Fish:
     def __init__(self):
@@ -1212,8 +995,6 @@ class Fish:
         body = [(self.x - s * d, self.y), (self.x, self.y + s * 0.55),
                 (self.x + s * d, self.y), (self.x, self.y - s * 0.55)]
         fill_polygon(self.color, body, step=2)
-        # the tail trails behind: d is the way it swims, so the tail is at -d
-        # (it used to be at +d, and every fish swam tail first)
         tail = [(self.x - s * d, self.y), (self.x - s * 1.9 * d, self.y + s * 0.7),
                 (self.x - s * 1.9 * d, self.y - s * 0.7)]
         fill_polygon(mix(self.color, (0, 0, 0), 0.25), tail, step=2)
@@ -1232,20 +1013,11 @@ def draw_fishes():
         f.draw()
 
 
-# ====================================================================== #
-#  Sound
-#
-#  GLUT has no audio, but Windows ships a sound player with Python. The
-#  effects are synthesised into small WAV files the first time the game runs,
-#  so there are still no assets to carry around. Anywhere else, or if any of
-#  this fails, the game is simply silent.
-# ====================================================================== #
-
 SOUNDS = {}
 SOUND_PRIORITY = {'sonar': 5, 'win': 5, 'lose': 5, 'boom': 4, 'hit': 3, 'go': 3, 'pickup': 2,
                   'shield': 2, 'dash': 1, 'fire': 1, 'bump': 1, 'splash': 0,
                   'click': 1, 'ready': 1}
-_sound_playing = (0, 0.0)       # (priority, until)
+_sound_playing = (0, 0.0)
 
 try:
     import winsound
@@ -1254,7 +1026,6 @@ except ImportError:
 
 
 def _tone(samples, sr, dur, f0, f1=None, vol=0.5, wave_kind='sine', decay=4.0, start=0.0):
-    """Mixes a tone into a sample list. f0 to f1 is a pitch sweep."""
     f1 = f0 if f1 is None else f1
     n = int(dur * sr)
     s0 = int(start * sr)
@@ -1309,7 +1080,6 @@ def _synth(name):
     elif name == 'go':
         _tone(s, sr, 0.35, 1040, None, 0.35, 'sine', 3)
     elif name == 'sonar':
-        # a ping, and two fainter echoes coming back
         for k, vol in enumerate((0.5, 0.2, 0.08)):
             _tone(s, sr, 0.5, 1250, 1180, vol, 'sine', 4, start=k * 0.38)
     elif name == 'win':
@@ -1318,7 +1088,6 @@ def _synth(name):
     elif name == 'lose':
         for k, f in enumerate((392, 330, 262)):
             _tone(s, sr, 0.35, f, None, 0.3, 'sine', 2.5, start=k * 0.16)
-    # only ever scaled down: two tones on top of each other can pass 1.0
     norm = max(1.0, max(abs(v) for v in s))
     return b''.join(struct.pack('<h', int(v / norm * 30000)) for v in s), sr
 
@@ -1344,8 +1113,6 @@ def init_sound():
 
 
 def play(name):
-    """Windows plays one sound at a time, so a quiet one never cuts off a
-    louder one that is still going."""
     global _sound_playing
     if not sound_on or name not in SOUNDS:
         return
@@ -1361,14 +1128,7 @@ def play(name):
         pass
 
 
-# ====================================================================== #
-#  Floating text
-# ====================================================================== #
-
 def popup(text, x, y, color, life=0.9):
-    # Popups rise about fifty units while they last, so one starts low enough
-    # to stay in the water. Several things often happen in one spot at once;
-    # they stack downwards rather than print on top of each other.
     y = min(y, SURFACE_Y - 70)
     moved = True
     while moved:
@@ -1387,18 +1147,7 @@ def update_popups(dt):
     popups[:] = [p for p in popups if p[4] > 0]
 
 
-# ====================================================================== #
-#  Torpedoes
-# ====================================================================== #
-
 class Torpedo:
-    """
-    A torpedo carries its own direction. The original stored only a vertical
-    step and worked out the horizontal one from who fired it, which meant a
-    torpedo could not be aimed and player two's shots climbed when they should
-    have dived.
-    """
-
     def __init__(self, x, y, vx, vy, owner, kind='light'):
         self.x, self.y = x, y
         self.vx, self.vy = vx, vy
@@ -1408,10 +1157,10 @@ class Torpedo:
         self.spec = WEAPONS[kind]
         self.scale = self.spec['scale']
         self.radius = TORPEDO_R * self.scale
-        self.px, self.py = x, y   # where it was last frame, for swept hits
+        self.px, self.py = x, y
         self.trail = 0.0
-        self.armed = 0.0        # travelled distance
-        self.scored = False     # did it end in the other submarine
+        self.armed = 0.0
+        self.scored = False
 
     def center(self):
         return self.x, self.y
@@ -1421,15 +1170,6 @@ class Torpedo:
         return self.vx / h, self.vy / h
 
     def swept(self):
-        """
-        The capsule this torpedo covered in the last frame: from where its
-        tail was to where its nose is now, self.radius wide. A torpedo only
-        ever moves along its own length, so this is exactly the water it
-        passed through and nothing more - the nose touching something is a
-        hit, and nothing can slip between two frames. (A heavy torpedo turns
-        a little as it homes, but by a degree or so a frame, which the
-        capsule's width covers.)
-        """
         ux, uy = self.direction()
         return (self.px - ux * TORPEDO_TAIL * self.scale, self.py - uy * TORPEDO_TAIL * self.scale,
                 self.x + ux * TORPEDO_NOSE * self.scale, self.y + uy * TORPEDO_NOSE * self.scale)
@@ -1441,9 +1181,9 @@ def draw_torpedo(torpedo_list):
             continue
         team = TEAM[tor.owner]
         cx, cy = tor.x, tor.y
-        ux, uy = tor.direction()               # along the torpedo
-        px, py = -uy, ux                       # across it
-        k = tor.scale                          # a heavy torpedo is the same shape, scaled up
+        ux, uy = tor.direction()
+        px, py = -uy, ux
+        k = tor.scale
 
         def at(along, across):
             return (cx + (ux * along + px * across) * k, cy + (uy * along + py * across) * k)
@@ -1454,7 +1194,6 @@ def draw_torpedo(torpedo_list):
         fill_polygon((0.22, 0.12, 0.10) if heavy else (0.15, 0.16, 0.19), body, step=2)
         draw_outline((0.85, 0.45, 0.25) if heavy else (0.45, 0.48, 0.54), body)
         if heavy:
-            # a warning band round the warhead, so it reads as the big one
             fill_polygon((0.95, 0.75, 0.2), [at(4, TORPEDO_R), at(8, TORPEDO_R),
                                              at(8, -TORPEDO_R), at(4, -TORPEDO_R)], step=2)
         fill_polygon(team['trim'], [at(-14, 6), at(-TORPEDO_TAIL, 14), at(-20, 0)], step=2)
@@ -1474,27 +1213,18 @@ def spawn_trail(tor, dt):
 
 
 def hits_sub(sub, x, y, radius):
-    """
-    Does a round thing of this radius at (x, y) touch the submarine?
-
-    The test runs on the polygons and circles the hull is drawn from, so what
-    looks like a clear miss on screen is a clear miss in the maths, and the
-    nose and tail caps count as much as the middle does.
-    """
     if not sub.control:
         return False
     return capsule_hits_shape(sub.shape(), x, y, x, y, radius)
 
 
 def path_hits_sub(sub, ax, ay, bx, by, radius):
-    """The same test for something that moved from A to B this frame."""
     if not sub.control:
         return False
     return capsule_hits_shape(sub.shape(), ax, ay, bx, by, radius)
 
 
 def splash(x):
-    """A torpedo breaking the surface."""
     burst(x, SURFACE_Y, 16, [(0.85, 0.95, 1.0), (0.6, 0.85, 1.0)], speed=170, life=0.6, size=3)
     for _ in range(8):
         particles.append(Particle(x + random.uniform(-10, 10), SURFACE_Y,
@@ -1513,11 +1243,6 @@ def end_torpedo(tor):
 
 
 def detonate(tor, x, y, spare=None):
-    """
-    A heavy torpedo's warhead: whatever it ends on, the shock wave still
-    hurts any submarine near enough, the one that fired it included. A light
-    torpedo has no blast worth the name.
-    """
     blast = tor.spec['blast']
     if not blast or not rule('blast'):
         return
@@ -1537,11 +1262,7 @@ def detonate(tor, x, y, spare=None):
             damage(sub, 1)
 
 
-# -------------------------------------------------------------- decoys --
-
 class Decoy:
-    """A noise maker. It rises slowly and fizzes until it runs down."""
-
     def __init__(self, x, y, owner):
         self.x, self.y = x, y
         self.owner = owner
@@ -1587,8 +1308,6 @@ def draw_decoys():
 
 
 def homing_target(tor):
-    """What a heavy torpedo steers for: a decoy of its target's, if one is
-    close enough to hear, otherwise the target itself."""
     foe = sub22 if tor.owner == 1 else sub11
     best, best_d = None, 450.0
     for d in decoys:
@@ -1602,9 +1321,6 @@ def homing_target(tor):
 
 
 def steer(tor, dt):
-    """Turn a homing torpedo towards its target, at a limited rate, and only
-    if the target is ahead of it: it can be dodged by getting out of its
-    cone, or by crossing in front of it faster than it can turn."""
     turn = tor.spec['turn']
     if not turn or not rule('homing'):
         return
@@ -1622,15 +1338,6 @@ def steer(tor, dt):
 
 
 def update_torpedoes(dt):
-    """
-    Torpedoes hit each other, the mines, the sharks and the depth charges as
-    well as the other player. That is what turns the hazards into one system:
-    the mine between you and a pickup is something you can clear, and a
-    torpedo coming at you is something you can shoot down.
-
-    Every test is on the swept capsule, so it happens the frame the nose
-    touches, however fast the torpedo or however slow the frame.
-    """
     global hitstop
     for lst, target in ((torpedo1, sub22), (torpedo2, sub11)):
         for tor in lst:
@@ -1645,8 +1352,6 @@ def update_torpedoes(dt):
             ax, ay, bx, by = tor.swept()
             r = tor.radius
 
-            # the nose meets the waterline or the sand: it ends there, on the
-            # boundary, not twenty units past it
             if by >= SURFACE_Y:
                 splash(bx)
                 play('splash')
@@ -1662,7 +1367,6 @@ def update_torpedoes(dt):
                 end_torpedo(tor)
                 continue
 
-            # the wreck on the seabed stops a torpedo, so it is real cover
             if capsule_hits_shape(WRECK_SHAPE, ax, ay, bx, by, r):
                 burst(bx, by, 16, [(0.7, 0.72, 0.75), (0.9, 0.85, 0.7)],
                       speed=150, life=0.5)
@@ -1729,7 +1433,6 @@ def update_torpedoes(dt):
                 st['best_combo'] = max(st['best_combo'], st['combo'])
                 shielded = target.shield > 0
                 damage(target, tor.spec['damage'])
-                # the blast still reaches whoever fired it, if they were close
                 detonate(tor, bx, by, spare=target)
                 if not shielded:
                     hitstop = max(hitstop, HITSTOP * (2 if tor.kind == 'heavy' else 1))
@@ -1738,7 +1441,6 @@ def update_torpedoes(dt):
                     if st['combo'] >= 2:
                         popup(f"COMBO x{st['combo']}", bx, by + 70, TEAM[tor.owner]['trim'], 1.1)
 
-    # two torpedoes meeting cancel each other out
     for a in torpedo1:
         if not a.active:
             continue
@@ -1756,10 +1458,6 @@ def update_torpedoes(dt):
     torpedo1[:] = [t for t in torpedo1 if t.active]
     torpedo2[:] = [t for t in torpedo2 if t.active]
 
-
-# ====================================================================== #
-#  Bubbles
-# ====================================================================== #
 
 class Bubble:
     def __init__(self, x, y):
@@ -1795,13 +1493,8 @@ def update_bubbles(current_time, dt):
         b.rad += speed_rad * 60 * dt
         if b.y > SURFACE_Y:
             b.flag = False
-    # a bubble that has reached the surface is done with
     bubbles[:] = [b for b in bubbles if b.flag]
 
-
-# ====================================================================== #
-#  Rain
-# ====================================================================== #
 
 class rain:
     def __init__(self, x, y):
@@ -1811,7 +1504,6 @@ class rain:
         self.y2 = y + 15
 
 def draw_rain(rains):
-    """All the drops in one run: they share a colour, so they can share a call."""
     pts = []
     for rain_group in rains:
         for drop in rain_group:
@@ -1840,7 +1532,6 @@ def update_rains(dt):
             k.y1 -= speed_rain * dt
             k.y2 -= speed_rain * dt
             if k.y1 < SURFACE_Y:
-                # a small splash where the drop meets the water
                 if random.random() < 0.25:
                     particles.append(Particle(
                         k.x1, SURFACE_Y, random.uniform(-30, 30),
@@ -1853,10 +1544,6 @@ def reset_rains():
     global rains
     rains = create_rain_groups()
 
-
-# ====================================================================== #
-#  Submarines
-# ====================================================================== #
 
 class submarine:
     def __init__(self, list1, list2, list3, list4, list5, list6, circle1, circle2, num):
@@ -1872,27 +1559,21 @@ class submarine:
         self.control = True
         self.life = MAX_LIFE
         self.max_life = MAX_LIFE
-        # movement is a velocity the keys push against, which is what makes
-        # it glide instead of jumping a fixed distance per key event
         self.vx = 0.0
         self.vy = 0.0
-        self.ix = 0.0           # what the controls are asking for this frame
+        self.ix = 0.0
         self.iy = 0.0
-        # mp1 is always the nose. Player one starts facing right, player two
-        # left, and either turns round by reflection when it swims backwards.
         self.facing = 1 if num == 1 else -1
-        # the torpedo tube's angle, and the angle the controls are swinging
-        # it towards (None when nothing is asking it to move)
         self.aim = 0.0 if num == 1 else pi
         self.aim_target = None
-        self.aim_turn = AIM_TURN    # the computer's tube turns slower, by level
+        self.aim_turn = AIM_TURN
         self.shield = 0.0
         self.rapid = 0.0
         self.boost = 0.0
         self.flash = 0.0
-        self.dash_t = 0.0       # how long the dash in progress has left
-        self.dash_cd = 0.0      # until the next dash is ready
-        self.speed_mul = 1.0    # the computer plays a little slower on easy
+        self.dash_t = 0.0
+        self.dash_cd = 0.0
+        self.speed_mul = 1.0
         self.prop_spin = 0.0
         self._shape = None
 
@@ -1904,13 +1585,7 @@ class submarine:
         return (self.main_body, self.propeller, self.top_body,
                 self.air_duct, self.door, self.lower_body)
 
-    # ------------------------------------------------ transformations --
-    # All three are done by hand on every stored point, which keeps the hit
-    # shapes and the drawing in step: whatever the hull is drawn from is
-    # what gets tested.
-
     def move_by(self, dx, dy):
-        """Translation."""
         for part in self.parts():
             for key in part:
                 part[key][0] += dx
@@ -1920,13 +1595,6 @@ class submarine:
         self._shape = None
 
     def rotate_by(self, radians):
-        """Rotation about the submarine's own centre.
-
-        The sinking animation uses this. The hit shape is built from the same
-        points, so it turns with the hull. The pivot is the average of the
-        four hull corners, which is the one point a rotation leaves where it
-        is.
-        """
         px, py = self.center()
         c, s = cos(radians), sin(radians)
         for part in self.parts():
@@ -1940,12 +1608,6 @@ class submarine:
         self._shape = None
 
     def flip(self):
-        """Reflection in the vertical line through the centre: x -> 2cx - x.
-
-        This is how a submarine turns round. The nose stays mp1, so after
-        the reflection it is on the other side, and the torpedoes, the sight
-        and the propeller all follow without knowing anything happened.
-        """
         cx = self.center()[0]
         for part in self.parts():
             for key in part:
@@ -1955,25 +1617,16 @@ class submarine:
         self.facing = -self.facing
         self._shape = None
 
-    # ------------------------------------------------------- measuring --
-
     def center(self):
         corners = list(self.main_body.values())
         return (sum(p[0] for p in corners) / 4.0, sum(p[1] for p in corners) / 4.0)
 
     def nose_tail(self):
-        """Centres of the round caps: mp1-mp4 is the nose edge, mp2-mp3 the tail."""
         b = self.main_body
         return (((b['mp1'][0] + b['mp4'][0]) / 2, (b['mp1'][1] + b['mp4'][1]) / 2),
                 ((b['mp2'][0] + b['mp3'][0]) / 2, (b['mp2'][1] + b['mp3'][1]) / 2))
 
     def shape(self):
-        """
-        What can be hit: the hull, the conning tower, the periscope and the
-        keel as polygons, and the nose and tail as circles - the exact pieces
-        the submarine is drawn from. The propeller is left out on purpose: it
-        is a thin spinning blade and clipping it should not cost a life.
-        """
         if self._shape is None:
             polys = [[tuple(p) for p in part.values()]
                      for part in (self.main_body, self.top_body, self.air_duct,
@@ -1988,7 +1641,6 @@ class submarine:
         return self._shape
 
     def extent(self):
-        """Everything that is drawn, propeller and caps included, for the walls."""
         xs, ys = [], []
         for part in self.parts():
             for key in part:
@@ -2000,9 +1652,6 @@ class submarine:
         return (min(xs), min(ys), max(xs), max(ys))
 
     def solid_boxes(self):
-        """Two boxes that between them hug the hull closely: the long body
-        with its caps and keel, and the tower with the periscope. Used for
-        the wreck and for bumping into the other submarine."""
         (nx, ny), (tx, ty) = self.nose_tail()
         body = list(self.main_body.values()) + list(self.lower_body.values())
         bx = [p[0] for p in body] + [nx - HULL_R, nx + HULL_R, tx - HULL_R, tx + HULL_R]
@@ -2013,8 +1662,6 @@ class submarine:
                  max(p[0] for p in tower), max(p[1] for p in tower))]
 
     def get_bounding_box(self):
-        # has_collided() reads x, y as the bottom left corner, so this returns
-        # the corner and the size rather than the centre.
         x0, y0, x1, y1 = self.shape()[0]
         return AABB(x0, y0, x1 - x0, y1 - y0)
 
@@ -2030,7 +1677,6 @@ def draw_submarine(submarines):
     for sub in submarines:
         team = sub.team
         hull = team['hull']
-        # a white flash for a moment after taking a hit
         if sub.flash > 0:
             hull = mix(hull, (1.0, 1.0, 1.0), min(1.0, sub.flash * 4))
         dark = mix(hull, (0.0, 0.0, 0.0), 0.45)
@@ -2040,20 +1686,17 @@ def draw_submarine(submarines):
         body = [mb["mp1"], mb["mp2"], mb["mp3"], mb["mp4"]]
         (nx, ny), (tx, ty) = sub.nose_tail()
         cx, cy = sub.center()
-        # the hull's own axes, so the details stay put when it tilts
         ln = math.hypot(nx - tx, ny - ty) or 1.0
-        ux, uy = (nx - tx) / ln, (ny - ty) / ln               # tail to nose
+        ux, uy = (nx - tx) / ln, (ny - ty) / ln
         topx = (mb['mp1'][0] + mb['mp2'][0]) / 2 - cx
         topy = (mb['mp1'][1] + mb['mp2'][1]) / 2 - cy
         tl = math.hypot(topx, topy) or 1.0
-        upx, upy = topx / tl, topy / tl                       # towards the tower
+        upx, upy = topx / tl, topy / tl
 
-        # nose and tail caps, then the hull, so the shape reads as one piece
         draw_filled_circle(nx, ny, HULL_R, hull)
         draw_filled_circle(tx, ty, HULL_R, hull)
         fill_polygon(hull, body, step=2)
 
-        # a lighter band along the top of the hull for a bit of shading
         top_band = [mb['mp1'], mb['mp2'],
                     [mb['mp2'][0] - upx * 12, mb['mp2'][1] - upy * 12],
                     [mb['mp1'][0] - upx * 12, mb['mp1'][1] - upy * 12]]
@@ -2069,9 +1712,6 @@ def draw_submarine(submarines):
         fill_polygon(dark, [sub.lower_body["lp4"], sub.lower_body["lp5"],
                             sub.lower_body["lp1"]], step=2)
 
-        # propeller: a shaft from the tail cap, then blades spun by a sine.
-        # The shaft starts at the tail, whichever way the hull is facing - it
-        # used to start at the nose for player two and cut the hull in half.
         pp = sub.propeller
         cxp = (pp['pp1'][0] + pp['pp2'][0] + pp['pp3'][0] + pp['pp4'][0]) / 4
         cyp = (pp['pp1'][1] + pp['pp2'][1] + pp['pp3'][1] + pp['pp4'][1]) / 4
@@ -2085,9 +1725,6 @@ def draw_submarine(submarines):
                       [cxp - ux * 5 + upx * blade, cyp - uy * 5 + upy * blade]], step=2)
         draw_filled_circle(cxp, cyp, 5, team['trim'])
 
-        # a darker outline round the hull, so it stands off the water: the top
-        # and bottom edges and the outer half of each cap. Drawing whole
-        # circles here put two arcs across the middle of the hull.
         draw_lines(outline, mb['mp1'][0], mb['mp1'][1], mb['mp2'][0], mb['mp2'][1], 3)
         draw_lines(outline, mb['mp4'][0], mb['mp4'][1], mb['mp3'][0], mb['mp3'][1], 3)
         right, left = (0, 1, 6, 7), (2, 3, 4, 5)
@@ -2095,23 +1732,19 @@ def draw_submarine(submarines):
         draw_arc(tx, ty, HULL_R, outline, left if ux >= 0 else right, 3)
         draw_outline(outline, conning)
 
-        # the hatch on the side of the hull
         fill_polygon(mix(dark, (1, 1, 1), 0.12),
                      [sub.door["dp1"], sub.door["dp2"],
                       sub.door["dp3"], sub.door["dp4"]], step=2)
 
-        # portholes, lit at night
         glow = team['trim'] if not night else (1.0, 0.95, 0.6)
         draw_filled_circle(sub.circle1[0], sub.circle1[1], 10, glow)
         draw_filled_circle(sub.circle2[0], sub.circle2[1], 10, mix(glow, (0, 0, 0), 0.25))
         draw_hollow_circle(sub.circle1[0], sub.circle1[1], 12, dark, 2)
         draw_hollow_circle(sub.circle2[0], sub.circle2[1], 12, dark, 2)
 
-        # the shield bubble, when one is running
         if sub.shield > 0:
             r = 92 + sin(time.time() * 6) * 4
             pulse = 0.5 + 0.5 * sin(time.time() * 8)
-            # blinks in its last two seconds, so it is clear it is about to go
             if sub.shield > 2.0 or pulse > 0.3:
                 draw_hollow_circle(cx, cy, int(r), mix((0.3, 0.8, 1.0), (1, 1, 1), pulse), 3)
                 draw_hollow_circle(cx, cy, int(r) - 4, (0.25, 0.65, 0.95), 2)
@@ -2124,12 +1757,6 @@ def sub_label(sub):
 
 
 def marker_spot(sub):
-    """
-    Where a submarine's label goes: over the periscope, or under the keel
-    when the submarine is high enough that a label over it would land in
-    the sky and the corner panels. Returns the tip of the arrow, which way
-    it points, and the x to centre text on, kept clear of the screen edges.
-    """
     x0, y0, x1, y1 = sub.extent()
     cx = (x0 + x1) / 2
     tx = max(WORLD_L + 110, min(WORLD_R - 110, cx))
@@ -2138,12 +1765,10 @@ def marker_spot(sub):
     return cx, y0 - 6, 1, tx
 
 
-WARN_AHEAD = 1.0          # seconds of warning before a torpedo would arrive
+WARN_AHEAD = 1.0
 
 
 def incoming(sub):
-    """The enemy torpedo that will reach this submarine soonest, if one is on
-    course to within hitting distance in the next WARN_AHEAD seconds."""
     cx, cy = sub.center()
     best = None
     for tor in (torpedo2 if sub.num == 1 else torpedo1):
@@ -2160,11 +1785,6 @@ def incoming(sub):
 
 
 def draw_threat_warnings():
-    """
-    A blinking red warning on the side of your submarine a torpedo is coming
-    from, a second before it would arrive - time enough to move. Only on
-    submarines a person is steering; the computer has its own eyes.
-    """
     if sin(time.time() * 18) < -0.2:
         return
     for sub in submarines:
@@ -2175,7 +1795,6 @@ def draw_threat_warnings():
             continue
         cx, cy = sub.center()
         ux, uy = tor.direction()
-        # on the hull's edge, towards where the torpedo is coming from
         wx, wy = cx - ux * 100, cy - uy * 100
         red = (1.0, 0.25, 0.2)
         draw_lines(red, wx - 11, wy - 8, wx + 11, wy - 8, 3)
@@ -2186,7 +1805,6 @@ def draw_threat_warnings():
 
 
 def draw_sub_markers():
-    """A small arrow by each submarine, so nobody loses track of theirs."""
     for sub in submarines:
         if not sub.control:
             continue
@@ -2199,8 +1817,6 @@ def draw_sub_markers_text():
         if not sub.control:
             continue
         x, y, d, tx = marker_spot(sub)
-        # while the round is getting going, each player is shown their keys
-        # right next to their own submarine
         lines = [sub_label(sub)]
         if round_clock < 2.5 and state == STATE_PLAY and control_hint(sub, short=True):
             lines.append(control_hint(sub, short=True))
@@ -2212,24 +1828,15 @@ def draw_sub_markers_text():
 
 
 def damage(sub, amount):
-    """One entry point for losing life, so shields and effects live in one place."""
     global shake, state, slowmo
-    # STATE_SINKING is the three seconds a loser takes to reach the seabed. The
-    # round is already decided, so the winner cannot blunder into a mine during
-    # the animation and turn their win into a draw.
     if not sub.control or state != STATE_PLAY:
         return
-    # Without this, four hazards landing in the same frame took four lives at
-    # once, with one flash to show for it.
     if sub.flash > IFRAMES * 0.45:
         return
     cx, cy = sub.center()
     if sub.shield > 0:
         burst(cx, cy, 18, [(0.4, 0.85, 1.0), (0.8, 0.95, 1.0)], speed=180, life=0.5)
         sub.shield = 0.0
-        # the same i-frames a normal hit gets. Without them a minefield eats
-        # the shield and a life in the same frame and the shield reads as
-        # having done nothing.
         sub.flash = IFRAMES
         popup("BLOCKED", cx, cy + 70, (0.5, 0.85, 1.0))
         play('shield')
@@ -2266,8 +1873,6 @@ def update_submarine_positions(dt):
         sub.dash_cd = max(0.0, sub.dash_cd - dt)
         if sub.control:
             sub.prop_spin += dt * (14 + abs(sub.vx) * 0.04)
-            # a damaged hull trails smoke from the tower, so how hurt the
-            # other player is can be read without looking at the corner
             if (sub.life <= 4 and
                     random.random() < (0.5 if sub.life <= LAST_STAND_AT else 0.25)):
                 ap = sub.air_duct['ap1']
@@ -2281,12 +1886,11 @@ def update_submarine_positions(dt):
 def top_speed(sub):
     top = SUB_MAX * sub.speed_mul * (1.25 if sub.boost > 0 else 1.0)
     if sub.life <= LAST_STAND_AT:
-        top *= 1.22          # last stand, see reload_time() as well
+        top *= 1.22
     return top
 
 
 def dash(sub):
-    """A short burst of speed on a cooldown, for getting out of the way."""
     if (state != STATE_PLAY or paused or not sub.control or sub.dash_cd > 0
             or round_clock < 0):
         return False
@@ -2309,19 +1913,10 @@ def dash(sub):
 
 
 def floor_under(x):
-    """The wreck is a ledge in the middle of the seabed."""
     return WRECK[3] if WRECK[0] < x < WRECK[2] else SEABED_Y
 
 
 def push_out_of(sub, box):
-    """
-    Separate a submarine from a solid box by the shortest way out.
-
-    Whichever side it went in by least is the side it came in from, so a hull
-    dropping onto the wreck lands on its deck and one swimming into its side
-    is stopped by the side - it no longer jumps seventy units up the moment
-    its centre crosses the edge.
-    """
     hit = False
     for x0, y0, x1, y1 in sub.solid_boxes():
         if x1 <= box[0] or x0 >= box[2] or y1 <= box[1] or y0 >= box[3]:
@@ -2342,15 +1937,6 @@ def push_out_of(sub, box):
 
 
 def keep_in_bounds(sub):
-    """
-    The walls, the surface and the seabed, measured on what is drawn.
-
-    The whole submarine, propeller and caps included, stays inside the
-    window; the periscope may reach the waterline but nothing goes above it;
-    and the keel sits on the sand. Pushing into a wall stops the submarine
-    dead rather than bouncing it, so holding the key against a wall is steady
-    instead of a jitter.
-    """
     min_x, min_y, max_x, max_y = sub.extent()
     if min_x < WORLD_L + 2:
         sub.move_by(WORLD_L + 2 - min_x, 0)
@@ -2368,12 +1954,6 @@ def keep_in_bounds(sub):
 
 
 def bump_subs(a, b):
-    """
-    The two submarines are solid to each other. They used to pass straight
-    through one another. Overlapping boxes are pushed apart along whichever
-    axis they overlap least, and the speeds along that axis are swapped and
-    damped, so a collision knocks both about the way it looks like it should.
-    """
     if not (a.control and b.control):
         return
     hit = False
@@ -2407,15 +1987,6 @@ def bump_subs(a, b):
 
 
 def apply_physics(dt):
-    """
-    Velocity, drag, turning round, and everything solid.
-
-    Keys set an intent (ix, iy) and the movement happens here, once a frame,
-    so it does not depend on the keyboard's repeat rate. Pushing against your
-    own motion gets extra thrust and an axis you have let go of is braked
-    harder than one you are holding, which is most of what makes the
-    submarine feel like it answers the keys rather than drifts about.
-    """
     for sub in submarines:
         if not sub.control:
             continue
@@ -2430,8 +2001,6 @@ def apply_physics(dt):
             sub.vx += dx * ax * dt
             sub.vy += dy * ay * dt
         if sub.dash_t <= 0:
-            # clamp the speed, not each axis on its own, or travelling
-            # diagonally is 41 percent faster than travelling straight
             speed = math.hypot(sub.vx, sub.vy)
             if speed > top:
                 sub.vx *= top / speed
@@ -2441,16 +2010,12 @@ def apply_physics(dt):
 
         sub.move_by(sub.vx * dt, sub.vy * dt)
 
-        # swing the torpedo tube towards where the controls point, at a
-        # steady rate; with nothing held it stays where it was left
         if sub.aim_target is not None:
             diff = (sub.aim_target - sub.aim + pi) % (2 * pi) - pi
             step = sub.aim_turn * dt
             sub.aim += max(-step, min(step, diff))
             sub.aim = (sub.aim + pi) % (2 * pi) - pi
 
-        # the hull turns round to face the way the tube points, so the
-        # torpedo always leaves from the nose
         if cos(sub.aim) * sub.facing < -0.15:
             sub.flip()
 
@@ -2460,15 +2025,13 @@ def apply_physics(dt):
             keep_in_bounds(sub)
 
 
-SINK_TILT_RATE = 0.22    # radians a second, while a hull is on its way down
+SINK_TILT_RATE = 0.22
 
 
 def auto_fall(sub, dt):
     min_x, min_y, max_x, max_y = sub.extent()
     if min_y > floor_under(sub.center()[0]) + 4:
         sub.move_by(0, -150 * dt)
-        # a hull going down goes down nose first, and the tilt is what makes
-        # it read as sinking rather than as being lowered on a rope
         sub.rotate_by(-SINK_TILT_RATE * dt * sub.facing)
         if random.random() < 0.30:
             cx, cy = sub.center()
@@ -2507,13 +2070,8 @@ def reset_submarine_positions():
         sub.shield = sub.rapid = sub.boost = sub.flash = 0.0
         sub.dash_t = sub.dash_cd = 0.0
         sub._shape = None
-        # the starting spot sits the periscope clear of the surface
         keep_in_bounds(sub)
 
-
-# ====================================================================== #
-#  The boat on the surface, and the depth charges it drops
-# ====================================================================== #
 
 def boatMaker(t):
     bob = sin(t * 1.3) * 4
@@ -2563,7 +2121,6 @@ def draw_bombs():
 def update_bombs(dt):
     global bomb_delay
     if bomb_delay > 0:
-        # the pass is held back while the warning markers are on screen
         bomb_delay -= dt
         return
 
@@ -2580,7 +2137,6 @@ def update_bombs(dt):
 
 
 def bomb_landing_x(i):
-    """Where charge i will cross the seabed, so it can be marked in advance."""
     drop = bombs[i][1] - SEABED_Y
     if drop <= 0:
         return bombs[i][0]
@@ -2588,13 +2144,6 @@ def bomb_landing_x(i):
 
 
 def draw_bomb_warnings():
-    """
-    A bracket where each charge is heading.
-
-    Without this the charges are the most frequent hazard in the game and
-    arrive with no warning at all, so they read as bad luck rather than as
-    something you could have moved out of.
-    """
     pulse = 0.5 + 0.5 * sin(time.time() * 7)
     col = mix((0.95, 0.35, 0.25), (1.0, 0.85, 0.4), pulse)
     pts = []
@@ -2603,7 +2152,6 @@ def draw_bomb_warnings():
             continue
         x = max(WORLD_L + 30, min(WORLD_R - 30, bomb_landing_x(i)))
         y = floor_under(x) + 16
-        # a small bracket on the sand where this charge is going to land
         for k in range(0, 15, 3):
             pts += [(x - 18, y + k), (x + 18, y + k),
                     (x - 18 + k, y), (x + 18 - k, y)]
@@ -2612,7 +2160,6 @@ def draw_bomb_warnings():
 
 
 def check_bomb_collisions(bomb, bomb_radius, index, px=None, py=None):
-    """A charge is tested along the path it fell this frame, like a torpedo."""
     bx, by = bomb
     if px is None:
         px, py = bx, by
@@ -2633,13 +2180,6 @@ def check_bomb_collisions(bomb, bomb_radius, index, px=None, py=None):
 
 
 def reset_bombs():
-    """
-    Start a new pass of depth charges.
-
-    The sideways speed is a plain horizontal one. Deriving it from the angle
-    as 1/tan runs from nothing to billions across sixty degrees, and a hazard
-    you are meant to read cannot have a speed like that.
-    """
     global bombs, bombN, theta, bomb_vx, bomb_delay
     boaty = 233
     bombs = [[-65 + i * 40, boaty + 20] for i in range(4)]
@@ -2650,15 +2190,9 @@ def reset_bombs():
     bomb_delay = 0.4 if sudden_death() else 0.8
 
 
-# The wreck is solid: torpedoes stop against it and submarines stand on it.
-# It is the only fixed feature on the map, so it is the only reason to care
-# where you are. The three funnels above it are thin enough to shoot between,
-# which is half the point of them, so only the hull counts.
 WRECK = (-220, -252, 220, -230)
 WRECK_HULL = [(-220, -230), (220, -230), (200, -252), (-200, -252)]
 WRECK_SHAPE = (WRECK, [WRECK_HULL], [])
-# for submarines it is a block down to the sand, so nothing can wedge itself
-# into the gap under the slanted ends
 WRECK_SOLID = (WRECK[0], SEABED_Y - 50, WRECK[2], WRECK[3])
 
 
@@ -2676,14 +2210,6 @@ def draw_titanic():
     for x in range(-150, 151, 30):
         draw_filled_circle(x, -241, 4, (0.85, 0.72, 0.25) if night else (0.55, 0.25, 0.2))
 
-
-# ====================================================================== #
-#  Power ups
-#
-#  The original had one falling circle that added health. There are now four
-#  kinds, each drawn with its own symbol so you can tell at a glance whether
-#  it is worth swimming across the map for.
-# ====================================================================== #
 
 KIND_HEALTH, KIND_SHIELD, KIND_RAPID, KIND_BOOST = 'health', 'shield', 'rapid', 'boost'
 
@@ -2706,15 +2232,13 @@ class UniqueCircle:
         self.min_radius = 16
         self.kind = kind
         self.phase = random.uniform(0, 6.28)
-        self.landed = None      # seconds left once it has reached the bottom
+        self.landed = None
 
 
 def spawn_unique_circle():
     kind = random.choices(
         [KIND_HEALTH, KIND_SHIELD, KIND_RAPID, KIND_BOOST],
         weights=[3, 3, 2, 2])[0]
-    # a pickup lands a little closer to whoever is behind, so being four one
-    # down is a fight rather than a formality
     if sub11.life < sub22.life:
         x = random.uniform(-460, 120)
     elif sub22.life < sub11.life:
@@ -2725,8 +2249,6 @@ def spawn_unique_circle():
 
 
 def update_unique_circles(dt, t):
-    """A pickup drifts down, then waits on the sand or the wreck for a few
-    seconds rather than vanishing the moment it gets there."""
     for circle in unique_circles:
         if not circle.active:
             continue
@@ -2777,7 +2299,6 @@ def draw_unique_circles():
     for c in unique_circles:
         if not c.active:
             continue
-        # blinking out in its last two seconds on the bottom
         if c.landed is not None and c.landed < 2.0 and not blink:
             continue
         draw_pickup_icon(c.x, c.y, c.radius, c.kind)
@@ -2794,7 +2315,6 @@ def apply_pickup(sub, kind):
         if gained:
             announce(f"{sub.team['name']} +{gained} HEALTH")
         else:
-            # nothing to heal, so it is worth a little cover instead
             sub.shield = max(sub.shield, 3.0)
             announce(f"{sub.team['name']} PATCHED UP")
     elif kind == KIND_SHIELD:
@@ -2824,10 +2344,6 @@ def check_collision_with_unique_circle(sub):
             apply_pickup(sub, circle.kind)
 
 
-# ====================================================================== #
-#  Mines: drift slowly, and go off if anyone touches them
-# ====================================================================== #
-
 class Mine:
     def __init__(self):
         self.x = random.uniform(-380, 380)
@@ -2836,7 +2352,7 @@ class Mine:
         self.phase = random.uniform(0, 6.28)
         self.active = True
         self.armed = 1.4
-        self.life = 26.0        # a mine clears itself, so the map never silts up
+        self.life = 26.0
 
     def update(self, dt, t):
         self.x += self.drift * dt
@@ -2845,8 +2361,6 @@ class Mine:
         self.life -= dt
         if self.life <= 0:
             self.active = False
-        # turn round at the edges of the middle of the map, the same way on
-        # both sides, and never drift into the wreck
         if (self.x < -640 and self.drift < 0) or (self.x > 640 and self.drift > 0):
             self.drift *= -1
         self.y = max(WRECK[3] + MINE_R + 4, min(SURFACE_Y - 40, self.y))
@@ -2855,8 +2369,6 @@ class Mine:
         pulse = 0.5 + 0.5 * sin(t * 5 + self.phase)
         draw_mine_icon(self.x, self.y, self.armed <= 0, pulse, self.life)
         if self.armed > 0:
-            # a tightening ring while it arms, so a fresh mine is obviously
-            # not yet dangerous
             draw_hollow_circle(self.x, self.y, int(19 + 9 * self.armed),
                                (0.95, 0.75, 0.3), 2)
 
@@ -2871,7 +2383,6 @@ def draw_mine_icon(x, y, armed=True, pulse=0.5, life=99.0):
     if armed:
         draw_filled_circle(x, y, 5, mix((0.5, 0.1, 0.1), (1.0, 0.3, 0.2), pulse))
         if life < 5:
-            # blinking out, so it is clear it is about to go
             draw_hollow_circle(x, y, 26, (0.6, 0.6, 0.65) if pulse > 0.5
                                else (0.3, 0.3, 0.35), 2)
 
@@ -2898,10 +2409,6 @@ def draw_mines(t):
         m.draw(t)
 
 
-# ====================================================================== #
-#  Shark
-# ====================================================================== #
-
 class Shark:
     def __init__(self, x, y, direction):
         self.x = x
@@ -2912,7 +2419,7 @@ class Shark:
         self.height = 34
         self.active = True
         self.phase = random.uniform(0, 6.28)
-        self.warn = 1.3         # a fin shows at the surface before it appears
+        self.warn = 1.3
 
     def move(self, dt, t):
         self.x += self.speed * self.direction * dt
@@ -3003,15 +2510,10 @@ def draw_shark(shark, t):
     for i in range(3):
         gx = shark.x + ax(-14 + i * 6)
         draw_lines((0.20, 0.26, 0.34), gx, shark.y + 5, gx, shark.y - 6, 2)
-    # a row of teeth, so it reads as a shark and not a grey blob
     for i in range(5):
         tx = shark.x + ax(-42 + i * 5)
         draw_lines((1.0, 1.0, 1.0), tx, shark.y - 6, tx + ax(2), shark.y - 11, 2)
 
-
-# ====================================================================== #
-#  Match statistics and the saved record against the computer
-# ====================================================================== #
 
 def fresh_stats():
     return {n: {'shots': 0, 'hits': 0, 'combo': 0, 'best_combo': 0} for n in (1, 2)}
@@ -3020,9 +2522,6 @@ def fresh_stats():
 stats = fresh_stats()
 
 def _game_folder():
-    """Where the game lives. Built into an .exe, that is the folder the .exe
-    is in - the script itself is unpacked somewhere temporary each run, and a
-    record saved next to it would be lost."""
     import sys
     if getattr(sys, 'frozen', False):
         return os.path.dirname(os.path.abspath(sys.executable))
@@ -3056,24 +2555,16 @@ def save_records():
 records = load_records()
 
 
-# ====================================================================== #
-#  HUD
-# ====================================================================== #
-
 _glyph_w = {}
 
 
 def screen_font(font):
-    """Bitmap fonts do not scale, so in a large window the small ones are
-    swapped for the next size up and the words keep roughly their size on
-    screen next to everything else, which does scale."""
     if PIXEL_SCALE >= 1.25 and font is FONT_SMALL:
         return FONT
     return font
 
 
 def text_width(text, font):
-    """Width in world units, so text can be centred properly rather than guessed."""
     font = screen_font(font)
     px = 0
     for ch in text:
@@ -3106,9 +2597,6 @@ _bitmap_string_ok = True
 
 
 def bitmap_string(font, text):
-    """A whole string in one call (freeglut's glutBitmapString) rather than a
-    call per character, which was most of the title screen's frame time.
-    Plain GLUT does not have it, so it falls back to one character at a time."""
     global _bitmap_string_ok
     if _bitmap_string_ok:
         try:
@@ -3132,7 +2620,6 @@ def draw_panel(x0, y0, x1, y1, border=(0.30, 0.42, 0.55), fill=(0.04, 0.07, 0.13
 
 
 def draw_hud_panels():
-    """Drawn with points, before the text, so the HUD stays readable on any sky."""
     for left in (True, False):
         x = -668 if left else 388
         draw_panel(x, 246, x + 280, 372)
@@ -3172,17 +2659,12 @@ def draw_hud_shapes():
                     ((0.95, 0.75, 0.20) if frac > 0.3 else (0.90, 0.25, 0.25))
         draw_bar(x, y, 240, 16, frac, bar_color)
 
-        # one pip per life, so the number is readable without counting pixels
         for i in range(sub.max_life):
             cx = x + 10 + i * 24
             on = i < sub.life
             draw_filled_circle(cx, y - 18, 7,
                                team['trim'] if on else (0.25, 0.27, 0.31))
 
-        # what is ready: light torpedo, heavy torpedo, dash, decoy. A full
-        # bar is ready; the heavy one flashes when it is, because it is the
-        # one worth waiting for.
-        # Only what this level has is shown.
         heavy_col = (1.0, 0.55, 0.25)
         if reload_frac(sub, 'heavy') >= 1.0 and sin(time.time() * 8) > 0:
             heavy_col = (1.0, 0.85, 0.45)
@@ -3198,7 +2680,6 @@ def draw_hud_shapes():
         for i, (frac_, col) in enumerate(bars):
             draw_bar(x + i * (w + gap), y - 40, w, 7, frac_, col)
 
-        # active power ups
         badge_x = x
         for label, remaining, full, col in (
                 ("SHIELD", sub.shield, SHIELD_TIME, (0.25, 0.65, 0.95)),
@@ -3210,7 +2691,6 @@ def draw_hud_shapes():
 
 
 def control_hint(sub, short=False):
-    """The keys for this submarine, in words, for the HUD and the READY screen."""
     if vs_cpu and sub.num == 2:
         return "" if short else f"COMPUTER  -  {CPU_LEVELS[cpu_level]['name']}"
     p1 = sub.num == 1
@@ -3254,10 +2734,8 @@ def draw_hud_text():
 
 
 def draw_world_text():
-    """Text that sits in the water: labels, popups, announcements, READY."""
     draw_sub_markers_text()
     for text, x, y, color, life, max_life in popups:
-        # kept in the water, clear of the corner panels above it
         x = max(WORLD_L + 60, min(WORLD_R - 60, x))
         y = min(y, SURFACE_Y - 12)
         render_text(text, x, y, FONT, color, center=True, shadow=True)
@@ -3275,11 +2753,10 @@ def announce(text, seconds=1.6):
     announce_until = time.time() + seconds
 
 
-BUTTONS_X = (-100, 0, 100, 200)     # restart, pause, menu, help
+BUTTONS_X = (-100, 0, 100, 200)
 
 
 def draw_button_chrome():
-    """The discs behind the buttons. Static, so they get baked."""
     for cx in BUTTONS_X:
         draw_filled_circle(cx, -350, 20, (0.12, 0.14, 0.19))
         draw_hollow_circle(cx, -350, 21, (0.40, 0.45, 0.55), 2)
@@ -3320,7 +2797,6 @@ def draw_cancel():
 
 
 def draw_help_button():
-    """A question mark: the top half of a midpoint circle, a hook and a dot."""
     cx, cy = 200, -350
     color = (0.55, 0.85, 1.0)
     draw_arc(cx, cy + 5, 7, color, (0, 1, 2, 3, 7), 3)
@@ -3329,13 +2805,7 @@ def draw_help_button():
     draw_filled_circle(cx, cy - 12, 2, color)
 
 
-# ====================================================================== #
-#  Rounds and match flow
-# ====================================================================== #
-
 def end_round(winner):
-    """A round always has a winner: damage() stops landing the moment the loser
-    starts sinking, so the two of them cannot go down together."""
     global state, round_winner, round_over_at, match_winner, game_over, player
     if state not in (STATE_PLAY, STATE_SINKING):
         return
@@ -3343,8 +2813,6 @@ def end_round(winner):
     player = winner
     score[winner] += 1
     round_over_at = time.time()
-    # whoever just lost is usually still leaning on a key. Without this the
-    # banner is gone before either of them has read it.
     held.clear()
     if score[winner] >= ROUNDS_TO_WIN:
         match_winner = winner
@@ -3365,8 +2833,6 @@ def end_round(winner):
 
 
 def banner_settled():
-    """Ignore the first moment of a result screen, so it cannot be skipped by
-    a key or a click that was already on its way when the round ended."""
     return time.time() - round_over_at > BANNER_GRACE
 
 
@@ -3375,9 +2841,6 @@ def start_round():
     global last_spawn_time, last_spawn_time_shark, last_mine_time
     global tor_time1, tor_time2, round_clock, hitstop, slowmo, help_paused
     now = time.time()
-    # these are wall clock stamps: without resetting them, twenty seconds on
-    # the round banner meant a pickup, a shark and a mine all arrived at once.
-    # They start counting when READY turns into GO.
     last_spawn_time = now + READY_TIME
     last_spawn_time_shark = now + READY_TIME
     last_mine_time = now + READY_TIME
@@ -3437,10 +2900,6 @@ def start_match(against_cpu):
     reset_game()
 
 
-# ====================================================================== #
-#  Spawning
-# ====================================================================== #
-
 def handle_spawn_events(current_time, dt, t):
     global last_spawn_time, last_spawn_time_shark, last_mine_time
 
@@ -3464,15 +2923,6 @@ def handle_spawn_events(current_time, dt, t):
     update_mines(dt, t)
 
 
-# ====================================================================== #
-#  Input
-#
-#  Keys set an intent that the physics step reads once a frame, instead of
-#  moving the submarine directly. Holding a key accelerates smoothly and
-#  releasing it lets the submarine settle. Holding fire keeps firing as fast
-#  as the reload allows.
-# ====================================================================== #
-
 held = set()
 
 BINDINGS = {
@@ -3485,7 +2935,6 @@ BINDINGS = {
 
 
 def bindings_for(sub):
-    """Against the computer, the one human can use either set of keys."""
     if vs_cpu:
         return (BINDINGS[1], BINDINGS[2]) if sub.num == 1 else ()
     return (BINDINGS[sub.num],)
@@ -3509,8 +2958,6 @@ def apply_input(dt):
             heavy = heavy or any(k in held for k in b['heavy'])
         sub.ix = float(max(-1, min(1, ax)))
         sub.iy = float(max(-1, min(1, ay)))
-        # the keys swing the tube towards the way they point; let go and the
-        # tube stays at whatever angle it had reached
         sub.aim_target = math.atan2(sub.iy, sub.ix) if (ax or ay) else None
         if firing:
             fire(sub)
@@ -3523,15 +2970,6 @@ def is_cpu(sub):
 
 
 def aim_of(sub):
-    """
-    Where a torpedo fired now would go: along the tube's angle, nudged onto
-    the other submarine if it is within AIM_ASSIST of it. The nudge is what
-    makes a diagonal or corner shot possible without landing on the exact
-    degree - and the sight shows the nudged line, so it never lies.
-
-    The nudge is for people on a keyboard. The computer does not get it: it
-    fires down its tube, at where it last looked for you.
-    """
     ux, uy = cos(sub.aim), sin(sub.aim)
     enemy = sub22 if sub.num == 1 else sub11
     if enemy.control and not is_cpu(sub):
@@ -3544,7 +2982,7 @@ def aim_of(sub):
     return ux, uy
 
 
-TUBE = 78          # centre of the hull to the centre of a torpedo leaving it
+TUBE = 78
 
 
 def fire(sub, kind='light'):
@@ -3554,7 +2992,7 @@ def fire(sub, kind='light'):
         return
 
     if kind == 'heavy' and not rule('heavy'):
-        return          # EASY is light torpedoes only
+        return
 
     now = time.time()
     if now - last_fired(sub, kind) < reload_time(sub, kind):
@@ -3573,7 +3011,6 @@ def fire(sub, kind='light'):
     heavy = kind == 'heavy'
     burst(nose_x, nose_y, 18 if heavy else 9, [(1.0, 0.9, 0.5), (1.0, 0.7, 0.3)],
           speed=180 if heavy else 140, life=0.35, size=4 if heavy else 3)
-    # firing kicks the submarine back a little, the heavy one more so
     kick = 120 if heavy else 35
     sub.vx -= ux * kick
     sub.vy -= uy * kick
@@ -3587,26 +3024,14 @@ def fire(sub, kind='light'):
         tor_time2 = now
 
 
-# far enough to cross the map, because a sight that stops short of where the
-# torpedo would still be flying is telling you the wrong thing
 AIM_RANGE = 1440
-AIM_STEP = 16            # one dash every this many units
-AIM_PROBE = 8            # ...and a collision test every this many
+AIM_STEP = 16
+AIM_PROBE = 8
 
 _trace_cache = {}
 
 
 def aim_trace(sub):
-    """
-    Walk the line a light torpedo's nose would take and stop at the first
-    thing it would hit. A light torpedo flies straight at a constant speed, so
-    the same swept tests the collision code does frame by frame can be done
-    all at once here, and the sight is telling the truth rather than guessing.
-    (A heavy one starts down the same line and then homes.)
-
-    Returns the dashes to draw, where the shot ends, and whether the thing it
-    ends on is the other submarine.
-    """
     enemy = sub22 if sub.num == 1 else sub11
     key = (sub.num, sub.center(), sub.aim, sub.facing, enemy.center(),
            enemy.control, round(enemy.shape()[0][3], 2),
@@ -3623,13 +3048,9 @@ def aim_trace(sub):
     y = oy + uy * (TUBE + TORPEDO_NOSE)
     dashes = []
     result = None
-    # Clip the whole line of fire to the water with Cohen-Sutherland first:
-    # the walk then only covers the part of it that is inside, and ends
-    # exactly on the wall, the surface or the sand.
     clipped = cohen_sutherland(x, y, x + ux * AIM_RANGE, y + uy * AIM_RANGE,
                                WORLD_L, SEABED_Y, WORLD_R, SURFACE_Y)
     if clipped is None or (clipped[0], clipped[1]) != (x, y):
-        # the tube itself is already out of the water, against a wall
         result = ([], (x, y), False)
         _trace_cache[key] = result
         return result
@@ -3655,12 +3076,10 @@ def aim_trace(sub):
 
 
 def draw_aim_line(sub):
-    """The sight: a dashed line that stops where the shot would, red on a lock."""
     if not sub.control:
         return
     dashes, (hx, hy), locked = aim_trace(sub)
     if locked:
-        # a lock is the one thing worth interrupting the colour scheme for
         blink = 0.5 + 0.5 * sin(time.time() * 12)
         set_color(mix((1.0, 0.28, 0.20), (1.0, 0.70, 0.25), blink))
         draw_points_batch(dashes, 4)
@@ -3670,26 +3089,7 @@ def draw_aim_line(sub):
         draw_points_batch(dashes, 3)
 
 
-# ====================================================================== #
-#  The computer opponent
-#
-#  It plays by the same rules and through the same controls: it sets an
-#  intent, fires with fire() and dashes with dash(), and turns its tube the
-#  way a player does.
-#
-#  It does not see you all the time. It looks every so often and aims at
-#  where you were when it last looked, with its tube turning at its own
-#  rate, so a player who keeps moving is a player it has to hunt: fire, then
-#  move, and its shot goes where you used to be. It gets no aim snap, and
-#  it has to wait between shots. The levels differ in how often it looks,
-#  how fast it turns, how long it waits, and how well it dodges.
-# ====================================================================== #
-
 CPU_LEVELS = [
-    # look: seconds between looks at you; lead: how much of your movement it
-    # allows for when it looks; turn: its tube's turn rate; gap: the least
-    # time between its shots; aim_err: degrees it can be off by;
-    # dodge / dash / decoy: how often it reacts to a torpedo coming at it
     {'name': 'EASY', 'think': 0.55, 'look': 1.5, 'lead': 0.0, 'turn': 1.5, 'gap': 2.4,
      'aim_err': 12, 'dodge': 0.30, 'dash': 0.0, 'decoy': 0.15, 'speed': 0.75, 'reload': 1.6},
     {'name': 'NORMAL', 'think': 0.30, 'look': 1.0, 'lead': 0.0, 'turn': 2.2, 'gap': 1.6,
@@ -3707,11 +3107,11 @@ class CpuBrain:
         self.timer = 0.0
         self.goal = None
         self.lock = 0.0
-        self.err = 0.0          # how far off its tube is, re-rolled each look
-        self.seen = {}          # per torpedo: (will it dodge, will it dash, decoy)
-        self.look = 0.0         # until it next looks for the player
-        self.spotted = None     # where it saw the player last time it looked
-        self.last_shot = -99.0  # round_clock when it last fired
+        self.err = 0.0
+        self.seen = {}
+        self.look = 0.0
+        self.spotted = None
+        self.last_shot = -99.0
 
 
 cpu = CpuBrain()
@@ -3724,7 +3124,6 @@ def clamp(v, lo, hi):
 def cpu_pick_goal(sub, foe, lv):
     cx, cy = sub.center()
     fx, fy = cpu.spotted or foe.center()
-    # a pickup it can reach before the player can
     best = None
     for c in unique_circles:
         dm = math.hypot(c.x - cx, c.y - cy)
@@ -3735,8 +3134,6 @@ def cpu_pick_goal(sub, foe, lv):
             best = (dm, c.x, c.y)
     if best:
         return best[1], best[2]
-    # otherwise a firing position at some distance on its own side - above,
-    # level or below, since it can aim at an angle as well as anyone
     side = 1 if cx >= fx else -1
     dist = random.uniform(300, 520)
     gx = fx + side * dist
@@ -3754,12 +3151,10 @@ def cpu_update(sub, foe, dt):
     if not sub.control:
         return
     cx, cy = sub.center()
-    # it looks for the player every so often, not every frame
     br.look -= dt
     if br.look <= 0 or br.spotted is None:
         br.look = lv['look'] * random.uniform(0.8, 1.25)
         px, py = foe.center()
-        # a sharp one allows for where you are heading, a little
         travel = math.hypot(px - cx, py - cy) / WEAPONS['light']['speed']
         br.spotted = (px + foe.vx * travel * lv['lead'], py + foe.vy * travel * lv['lead'])
         br.err = math.radians(random.uniform(-lv['aim_err'], lv['aim_err']))
@@ -3768,14 +3163,12 @@ def cpu_update(sub, foe, dt):
     wx = wy = 0.0
     threatened = urgent = False
 
-    # torpedoes on a course to hit it
     for tor in (torpedo1 if sub.num == 2 else torpedo2):
         k = id(tor)
         if k not in br.seen:
             br.seen[k] = (random.random() < lv['dodge'], random.random() < lv['dash'],
                           random.random() < lv['decoy'])
         will_dodge, will_dash, will_decoy = br.seen[k]
-        # a heavy torpedo homes, so the answer to one is a decoy
         if (tor.kind == 'heavy' and will_decoy
                 and math.hypot(tor.x - cx, tor.y - cy) < 380):
             drop_decoy(sub)
@@ -3801,7 +3194,6 @@ def cpu_update(sub, foe, dt):
         threatened = True
         urgent = urgent or (tt < 0.4 and will_dash)
 
-    # depth charges falling on it
     if bomb_delay <= 0:
         for i, b in enumerate(bombs):
             if not bombN[i] or b[1] < cy:
@@ -3813,7 +3205,6 @@ def cpu_update(sub, foe, dt):
                 wx += 1 if cx >= b[0] + bomb_vx[i] * t else -1
                 threatened = True
 
-    # a shark coming its way
     for sh in sharks:
         if (sh.active and sh.warn <= 0 and abs(sh.y - cy) < 80
                 and (cx - sh.x) * sh.direction > 0 and abs(cx - sh.x) < 420):
@@ -3825,7 +3216,6 @@ def cpu_update(sub, foe, dt):
             wy += 1 if up else -1
             threatened = True
 
-    # mines push it away
     for m in mines:
         d = math.hypot(cx - m.x, cy - m.y) or 1.0
         if d < 140:
@@ -3852,12 +3242,9 @@ def cpu_update(sub, foe, dt):
     if urgent:
         dash(sub)
 
-    # its tube swings towards where it last saw the player, at its own rate
     to_spot = math.atan2(fy - cy, fx - cx) + br.err
     sub.aim_target = to_spot
 
-    # it fires when its tube has come round onto that spot, the way is not
-    # blocked, and it has waited long enough since its last shot
     now = round_clock
     off = abs((to_spot - sub.aim + pi) % (2 * pi) - pi)
     dist = math.hypot(fx - cx, fy - cy)
@@ -3865,8 +3252,6 @@ def cpu_update(sub, foe, dt):
         dashes, end, locked = aim_trace(sub)
         reach = math.hypot(end[0] - cx, end[1] - cy)
         if locked or reach >= dist - 60:
-            # on NORMAL and HARD, a long shot is worth the heavy torpedo; on
-            # HARD it homes as well
             heavy = (rule('heavy') and dist > 300 and random.random() < 0.35
                      and reload_frac(sub, 'heavy') >= 1.0)
             count = len(torpedo2)
@@ -3877,10 +3262,6 @@ def cpu_update(sub, foe, dt):
         br.seen.clear()
 
 
-# ====================================================================== #
-#  Keyboard and mouse
-# ====================================================================== #
-
 def set_night(on):
     global night, PAL, background_update_needed
     night = on
@@ -3889,7 +3270,6 @@ def set_night(on):
 
 
 def toggle_help():
-    """The help screen pauses a game in progress, and closing it resumes."""
     global show_help, help_paused, paused
     show_help = not show_help
     if show_help:
@@ -3911,7 +3291,7 @@ def menu_move(step):
 
 def menu_level(step):
     global cpu_level
-    if menu_choice in (0, 1):      # the level applies to one player and two
+    if menu_choice in (0, 1):
         cpu_level = clamp(cpu_level + step, 0, len(CPU_LEVELS) - 1)
         play('click')
 
@@ -3933,11 +3313,9 @@ def go_to_menu():
 def keyboardListener(key, x, y):
     global paused, restart_game, sound_on, help_paused
 
-    # every comparison below uses the lowered key, so caps lock changes
-    # nothing - it used to let both players swim while neither could shoot
     k = key.lower()
     if state == STATE_INTRO:
-        end_intro()              # any key skips the intro, and does nothing else
+        end_intro()
         glutPostRedisplay()
         return
     held.add(k)
@@ -3994,7 +3372,6 @@ def keyboardListener(key, x, y):
     if key == b'\x1b':
         go_to_menu()
 
-    # fire and dash on the key press itself, so the shot leaves this frame
     for sub in submarines:
         for b in bindings_for(sub):
             if k in b['fire']:
@@ -4015,13 +3392,6 @@ def keyboardUpListener(key, x, y):
 
 
 def entryListener(state_):
-    """
-    Clear the held keys when the pointer leaves the window.
-
-    A key up event that lands in another window never reaches us, and the
-    submarine keeps accelerating on a key nobody is holding. GLUT has no
-    focus callback, so leaving the window is the signal we get.
-    """
     held.clear()
 
 
@@ -4091,7 +3461,7 @@ def mouseListener(button, state_, x, y):
         if row is not None:
             menu_choice = row
             if row in (0, 1) and c_X > 150:
-                menu_level(-1 if c_X < 232 else 1)     # the < and > round the level
+                menu_level(-1 if c_X < 232 else 1)
             else:
                 menu_activate()
         glutPostRedisplay()
@@ -4116,17 +3486,6 @@ def mouseListener(button, state_, x, y):
     glutPostRedisplay()
 
 
-# ====================================================================== #
-#  Title lettering and the intro
-#
-#  The name is drawn in its own pixel font rather than a GLUT bitmap font,
-#  which cannot be scaled: each letter is a 5 x 7 grid, and each lit cell a
-#  small square filled by scanline, with a darker copy stepped down and to the
-#  right behind it for depth. Because every cell is placed by a translation
-#  and sized by a scale, the same lettering can rise out of the water in the
-#  intro and then shrink and slide up to become the title-screen heading.
-# ====================================================================== #
-
 TITLE_FONT = {
     'S': (".####", "#....", "#....", ".###.", "....#", "....#", "####."),
     'U': ("#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
@@ -4144,7 +3503,6 @@ TITLE_ROWS = 7
 
 
 def title_cells(text):
-    """The lit cells (column, row) of a line of lettering, and its width in cells."""
     cells = []
     col = 0
     for ch in text:
@@ -4158,33 +3516,27 @@ def title_cells(text):
 
 TITLE_CELLS = [title_cells(line) for line in TITLE_LINES]
 
-# (centre x, centre y, cell size) of each line: big in the intro, small as
-# the heading of the title screen
 INTRO_LAYOUT = ((0.0, 95.0, 13.0), (0.0, -15.0, 13.0))
 MENU_LAYOUT = ((0.0, 188.0, 5.0), (0.0, 146.0, 5.0))
 
-TITLE_TOP = (1.0, 0.93, 0.55)       # the face runs from gold at the top...
-TITLE_BOTTOM = (0.97, 0.50, 0.18)   # ...to orange at the bottom
+TITLE_TOP = (1.0, 0.93, 0.55)
+TITLE_BOTTOM = (0.97, 0.50, 0.18)
 TITLE_DEPTH = (0.05, 0.09, 0.18)
 
 
 def title_row_color(r):
-    """Gold at the top of a capital, orange at the baseline, a shade darker
-    again in a g's tail below it."""
     if r <= 6:
         return mix(TITLE_BOTTOM, TITLE_TOP, 1.0 - r / 6.0)
     return mix(TITLE_BOTTOM, (0.0, 0.0, 0.0), 0.12 * (r - 6))
 
 
 def title_cell_spot(line, col, r, layout):
-    """Bottom left corner of a cell, and the cell size, for a layout."""
     cx, cy, cell = layout[line]
     width = TITLE_CELLS[line][1]
     return cx + (col - width / 2.0) * cell, cy + (3.5 - r) * cell, cell
 
 
 def cell_geometry(cell):
-    """Square size, extrusion layers and the step between them, for a cell size."""
     size = max(2, cell - max(1, int(round(cell / 6.0))))
     steps = max(1, int(round(cell / 4.0)))
     shift = max(1.0, cell / 8.0)
@@ -4192,12 +3544,6 @@ def cell_geometry(cell):
 
 
 def glyph_part(ch, cell, part):
-    """
-    One layer of one letter as a single shape, relative to the letter's top
-    left corner: ('face', row) is that row of its face, ('depth', k) the k-th
-    step of its extrusion. A letter is drawn as a handful of these, each a
-    translated display list, rather than cell by cell.
-    """
     def build():
         size, steps, shift = cell_geometry(cell)
         square = [(x, y) for y in range(0, size + 1, 2) for x in range(0, size + 1, 2)]
@@ -4216,31 +3562,23 @@ def glyph_part(ch, cell, part):
 
 
 def draw_title(layout, t, reveal=None, shine=None, bob=0.0):
-    """
-    The lettering. reveal(x, y) gives the time a letter appears, for the
-    intro; shine is the x of a band of light passing over it; bob is how far
-    the letters sway with the water, as a share of a cell.
-    """
     letters = []
     for line, text in enumerate(TITLE_LINES):
         cx, cy, cell_f = layout[line]
         cell = max(2, int(round(cell_f)))
         width = TITLE_CELLS[line][1]
         for j, ch in enumerate(text):
-            # placed on the exact (animated) cell size, drawn at the nearest whole one
             x = cx + (j * 6 - width / 2.0) * cell_f
             y = cy + 3.5 * cell_f
             if reveal is not None:
                 start = reveal(x + 2.5 * cell_f, y - 3.5 * cell_f)
                 if t < start:
                     continue
-                # it rises out of the water, easing to a stop
                 u = min(1.0, (t - start) / 0.45)
                 y -= 34.0 * (1.0 - u) ** 2
             if bob:
                 y += sin(t * 2.2 + x * 0.015) * cell_f * bob
             letters.append((ch, int(round(x)), int(round(y)), cell))
-    # the depth of every letter first, under all the faces
     for ch, x, y, cell in letters:
         size, steps, shift = cell_geometry(cell)
         for k in range(steps, 0, -1):
@@ -4252,7 +3590,6 @@ def draw_title(layout, t, reveal=None, shine=None, bob=0.0):
             draw_points_batch(translate(glyph_part(ch, cell, ('face', r)), x, y), 2)
     if shine is None:
         return
-    # a band of light: only the cells inside it are drawn again, lighter
     for ch, x, y, cell in letters:
         size = cell_geometry(cell)[0]
         for r, row in enumerate(TITLE_FONT[ch]):
@@ -4272,7 +3609,7 @@ def lerp_layout(a, b, p):
 INTRO_TIME = 4.4
 SONAR_ORIGIN = (0.0, 40.0)
 SONAR_SPEED = 430.0
-INTRO_SHRINK = 3.5              # when the lettering starts moving to the title screen
+INTRO_SHRINK = 3.5
 MENU_PANEL = (-470, -292, 470, 214)
 intro_t = 0.0
 
@@ -4283,7 +3620,6 @@ def ease(p):
 
 
 def intro_reveal(x, y):
-    """A cell appears the moment the sonar ping reaches it."""
     return 0.2 + math.hypot(x - SONAR_ORIGIN[0], y - SONAR_ORIGIN[1]) / SONAR_SPEED
 
 
@@ -4294,18 +3630,15 @@ def intro_sub_x(t):
 def draw_intro():
     t = intro_t
     ox, oy = SONAR_ORIGIN
-    # three sonar pings, spreading and fading into the water
     for k in range(3):
         r = (t - 0.1 - k * 0.5) * SONAR_SPEED * 1.1
         if 4 < r < 780:
             fade = r / 780.0
             draw_hollow_circle(ox, oy, int(r), mix((0.55, 1.0, 1.0), PAL['water_top'], fade), 3)
-    # a submarine glides past underneath
     draw_menu_sub(intro_sub_x(t), -150, 1, 1)
 
     p = ease((t - INTRO_SHRINK) / (INTRO_TIME - INTRO_SHRINK))
     if p > 0:
-        # the title screen's panel opens out from the middle behind the name
         x0, y0, x1, y1 = MENU_PANEL
         cx, cy = 0.0, (y0 + y1) / 2.0
         draw_panel(cx + (x0 - cx) * p, cy + (y0 - cy) * p, cx + (x1 - cx) * p,
@@ -4335,7 +3668,6 @@ def update_intro(dt):
     intro_t += dt
     if before < 0.1 <= intro_t:
         play('sonar')
-    # bubbles off the passing submarine's propeller
     if random.random() < 0.6:
         particles.append(Particle(intro_sub_x(intro_t) - 70 + random.uniform(-6, 6),
                                   -150 + random.uniform(-10, 10),
@@ -4352,20 +3684,11 @@ def end_intro():
         held.clear()
 
 
-# ====================================================================== #
-#  Screens: title, help, pause, round results
-#
-#  Each screen is laid out once as a list of items, and the list is drawn
-#  twice: its shapes with the points, then its words after the points have
-#  been flushed, because bitmap text has to go on top.
-# ====================================================================== #
-
 ARROWS = {'UP': (0, 1), 'DOWN': (0, -1), 'LEFT': (-1, 0), 'RIGHT': (1, 0)}
 CAP_H = 26
 
 
 def add_cap(items, x, y, label):
-    """A key drawn as a key. x, y is its bottom left corner."""
     w = 30 if label in ARROWS else max(30, int(text_width(label, FONT_SMALL)) + 18)
     items.append(('cap', x, y, w, label))
     return x + w + 6
@@ -4376,7 +3699,6 @@ def add_text(items, x, y, text, font=FONT_SMALL, color=(0.85, 0.90, 0.96), cente
 
 
 def caps_row(items, x, y, labels, words, color=(0.85, 0.90, 0.96)):
-    """Keys then what they do. Returns where the next group can start."""
     for lab in labels:
         x = add_cap(items, x, y, lab)
     add_text(items, x + 4, y + 8, words, FONT_SMALL, color)
@@ -4424,7 +3746,6 @@ def draw_items_shapes(items):
             _, x, y, num, facing = it
             draw_menu_sub(x, y, num, facing)
         elif kind == 'title':
-            # a band of light passes over the name every few seconds
             t = time.time()
             phase = t % 6.0
             draw_title(MENU_LAYOUT, t, shine=-330 + phase * 700 if phase < 1.0 else None)
@@ -4441,7 +3762,6 @@ def draw_items_text(items):
 
 
 def draw_menu_sub(cx, cy, num, facing):
-    """A small submarine on the title screen, in each team's colours."""
     team = TEAM[num]
     hull = team['hull']
     dark = mix(hull, (0, 0, 0), 0.45)
@@ -4465,8 +3785,6 @@ def draw_menu_sub(cx, cy, num, facing):
 
 
 def team_name(num):
-    """A team's name as the screens show it: MARKAVA is Markava. The capitals
-    stay for the in-game labels and call-outs."""
     return TEAM[num]['name'].title()
 
 
@@ -4492,7 +3810,6 @@ def menu_items():
         if i in (0, 1):
             add_text(items, 232, y, f"<  {level_name()}  >", FONT, col, True)
 
-    # the controls are on the title screen itself, not one menu away
     y = -118
     add_text(items, -430, y + 34, f"Player 1  -  {team_name(1)}", FONT_SMALL, TEAM[1]['trim'])
     caps_row(items, -430, y, ['W', 'A', 'S', 'D'], "Move and aim")
@@ -4515,7 +3832,6 @@ def menu_items():
              FONT_SMALL, (0.95, 0.80, 0.45), True)
     add_text(items, 0, -262, "W/S  Choose     A/D  Level     Enter  Start     H  Help     M  Sound     N  Night",
              FONT_SMALL, (0.60, 0.68, 0.78), True)
-    # who made it, on the sand under the panel
     half = text_width(CREDIT_LINE, FONT_SMALL) / 2 + 14
     items.append(('rect', -half, -342, half, -318, (0.03, 0.06, 0.12)))
     add_text(items, 0, -334, CREDIT_LINE, FONT_SMALL, (0.85, 0.90, 0.96), True)
@@ -4532,7 +3848,6 @@ def help_items():
         if vs_cpu:
             who += "  (you)" if num == 1 else "  (computer)"
         add_text(items, x, 152, f"Player {num}  -  {who}", FONT, team['trim'])
-        # what this level does not have is greyed out and says where it is
         on, off = (0.85, 0.90, 0.96), (0.42, 0.46, 0.52)
         heavy_col = on if rule('heavy') else off
         decoy_col = on if rule('decoy') else off
@@ -4638,17 +3953,12 @@ def banner_items():
     return items
 
 
-# ====================================================================== #
-#  Frame
-# ====================================================================== #
-
 def display():
     global background_update_needed
 
     glClear(GL_COLOR_BUFFER_BIT)
     glMatrixMode(GL_PROJECTION)
     glLoadIdentity()
-    # the screen shake is a small offset on the projection, so everything moves
     global shake_x, shake_y
     shake_x = random.uniform(-shake, shake) if shake > 0.2 else 0.0
     shake_y = random.uniform(-shake, shake) if shake > 0.2 else 0.0
@@ -4699,9 +4009,6 @@ def display():
 
     draw_particles()
 
-    # Everything above is drawn with points. Text is not, so every point has to
-    # reach the screen before any text goes on top of it, or the next batch of
-    # points covers the text up.
     overlay = []
     if state == STATE_INTRO:
         draw_intro()
@@ -4717,8 +4024,6 @@ def display():
         if paused and not show_help:
             overlay = overlay + pause_items()
     if show_help:
-        # the help screen replaces whatever else was up, rather than sitting
-        # on top of it: bitmap text cannot be covered, so it would show through
         overlay = help_items()
     draw_items_shapes(overlay)
 
@@ -4736,7 +4041,6 @@ def display():
 
 
 def shift_timers(dt):
-    """Move every wall clock deadline forward, for time the game did not run."""
     global start_time1, start_time2, tor_time1, tor_time2, announce_until
     global last_spawn_time, last_spawn_time_shark, last_mine_time
     start_time1 += dt
@@ -4759,10 +4063,10 @@ def animate():
     now = time.time()
     dt = now - last_frame
     if dt < 0.008:
-        time.sleep(0.002)      # do not spin a core while waiting for the frame
+        time.sleep(0.002)
         return
     last_frame = now
-    dt = min(dt, 0.05)          # never let one slow frame teleport anything
+    dt = min(dt, 0.05)
 
     _fps_frames += 1
     if now - _fps_clock >= 0.5:
@@ -4778,14 +4082,8 @@ def animate():
 
     running = state in (STATE_PLAY, STATE_SINKING) and not paused
     if paused:
-        # the cooldowns below are wall clock stamps and the wall clock does not
-        # stop when the game does. Pushing them along by dt keeps them the same
-        # distance in the past, otherwise a thirty second pause leaves every
-        # timer overdue and the mines, the shark and both torpedoes all arrive
-        # in the first frame after unpausing.
         shift_timers(dt)
     elif running and hitstop > 0:
-        # a hit freezes everything for a blink; the timers wait with it
         hitstop -= dt
         shift_timers(dt)
         running = False
@@ -4820,7 +4118,6 @@ def animate():
         update_submarine_positions(dt)
         update_popups(dt)
         if state == STATE_MATCH_OVER and random.random() < dt * 3.5:
-            # fireworks over the water in the winner's colours
             trim = TEAM[match_winner]['trim']
             burst(random.uniform(-600, 600), random.uniform(270, 360), 55,
                   [trim, mix(trim, (1, 1, 1), 0.6), (1.0, 1.0, 1.0)],
@@ -4834,8 +4131,6 @@ def reshape(width, height):
     W_Width, W_Height = max(1, width), max(1, height)
     fit_viewport(W_Width, W_Height)
     glViewport(VIEW_X, VIEW_Y, VIEW_W, VIEW_H)
-    # the display lists have their point sizes baked in, so they are rebuilt
-    # for the new scale
     background_update_needed = True
 
 
@@ -4858,8 +4153,6 @@ init_sound()
 glutDisplayFunc(display)
 glutIdleFunc(animate)
 glutReshapeFunc(reshape)
-# without this, X11 sends a key up and a key down for every auto repeat, which
-# makes the held key set flicker and stutters the movement
 glutIgnoreKeyRepeat(1)
 glutKeyboardFunc(keyboardListener)
 glutKeyboardUpFunc(keyboardUpListener)
