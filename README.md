@@ -226,10 +226,10 @@ graphics algorithms we wrote ourselves: no images, no ready-made shapes, no game
 ### 🐍 Option 2: Run from Source
 1. Install **Python 3**
 2. Clone or download this repository
-3. Double-click **`Play Submarine Saga.bat`**, or run:
+3. Double-click **`RUN-SubmarineSaga.bat`**, or run:
 
 ```bash
-python "Submarine Saga (CSE423 Project).py"
+python submarine_saga.py
 ```
 
 > ✅ No extra installs: PyOpenGL is already inside the project.
@@ -252,8 +252,8 @@ python tests/test_game.py
 
 ```
 Submarine_Saga/
-├── 🎮 Submarine Saga (CSE423 Project).py   # the game
-├── ▶️ Play Submarine Saga.bat              # double-click to play
+├── 🎮 submarine_saga.py                    # the game
+├── ▶️ RUN-SubmarineSaga.bat                # double-click to play
 ├── 🧪 tests/test_game.py                   # automated tests
 ├── 📦 packaging/                           # builds the Windows .exe
 ├── 📚 docs/                                # GIFs, snapshots, development notes

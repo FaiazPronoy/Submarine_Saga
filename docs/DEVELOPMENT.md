@@ -17,7 +17,7 @@ and PyOpenGL.
 
 ![Two submarines fighting on HARD](gameplay.gif)
 
-**[Download for Windows](https://github.com/FaiazPronoy/CSE423_Project_Submarine_Saga/releases/latest)**:
+**[Download for Windows](https://github.com/FaiazPronoy/Submarine_Saga/releases/latest)**:
 unzip and run `SubmarineSaga.exe`, no Python needed.
 
 ### Highlights
@@ -36,7 +36,7 @@ unzip and run `SubmarineSaga.exe`, no Python needed.
   through anything at any frame rate.
 - **About 75 frames a second** in pure Python: each shape's `glVertex2f` calls
   are recorded once into a display list and replayed.
-- **177 automated checks**, including the rasterisation algorithms themselves,
+- **185 automated checks**, including the rasterisation algorithms themselves,
   and a 21,000-frame random input stress test.
 
 | | |
@@ -49,19 +49,19 @@ unzip and run `SubmarineSaga.exe`, no Python needed.
 ## Running it
 
 **Without Python:** download the Windows zip from the
-[latest release](https://github.com/FaiazPronoy/CSE423_Project_Submarine_Saga/releases/latest),
+[latest release](https://github.com/FaiazPronoy/Submarine_Saga/releases/latest),
 unzip it anywhere and run `SubmarineSaga.exe`. Windows may show a SmartScreen
 warning the first time, because the program is not signed; choose
 *More info → Run anyway*.
 
-**With Python 3:** on Windows, double click **`Play Submarine Saga.bat`**. It
+**With Python 3:** on Windows, double click **`RUN-SubmarineSaga.bat`**. It
 finds Python and starts the game, and if the game stops with an error the
 window stays open so the message can be read.
 
 Or from a terminal:
 
 ```bash
-python "Submarine Saga (CSE423 Project).py"
+python submarine_saga.py
 ```
 
 Nothing has to be installed: the `OpenGL` folder beside this file is a copy of
@@ -481,7 +481,7 @@ and the power ups that are running.
 ## Layout
 
 ```
-Submarine Saga (CSE423 Project).py
+submarine_saga.py
 ├── viewport                fit_viewport, convert_coordinate, point_px
 ├── point batching          draw_points_batch, flush_points, emit_points,
 │                           Shape / Placed / shape_list (display lists)
@@ -515,7 +515,7 @@ python tests/test_game.py
 It works from any directory: the test puts the project root on the import
 path itself, so the bundled `OpenGL` copy is found.
 
-**177 checks, all passing.** They cover:
+**185 checks, all passing.** They cover:
 
 - the graphics algorithms themselves: the midpoint line joins both ends with
   no gaps in all eight zones, every midpoint circle point sits on the radius and
