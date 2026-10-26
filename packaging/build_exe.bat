@@ -1,4 +1,11 @@
 @echo off
+rem Submarine Saga - Copyright (c) 2024-2026 Faiaz Abrar Zaman Pronoy and
+rem Sinthia Khandoker. All rights reserved. See LICENSE.
+rem Builds a stand-alone Windows version of Submarine Saga that runs
+rem without Python installed. The result is packaging\dist\SubmarineSaga\,
+rem zipped as packaging\dist\SubmarineSaga-Windows.zip for sharing.
+rem
+rem Needs Python 3 and, once: python -m pip install pyinstaller
 cd /d "%~dp0.."
 
 python -m PyInstaller --version >nul 2>nul

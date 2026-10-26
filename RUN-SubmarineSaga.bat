@@ -1,4 +1,7 @@
 @echo off
+rem Submarine Saga - Copyright (c) 2024-2026 Faiaz Abrar Zaman Pronoy and
+rem Sinthia Khandoker. All rights reserved. See LICENSE.
+rem Double click this file to start Submarine Saga.
 title Submarine Saga
 cd /d "%~dp0"
 

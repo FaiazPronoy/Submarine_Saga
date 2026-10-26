@@ -1,3 +1,6 @@
+# Submarine Saga
+# Copyright (c) 2024-2026 Faiaz Abrar Zaman Pronoy and Sinthia Khandoker.
+# All rights reserved. See LICENSE. CSE423 Computer Graphics, BRAC University.
 __author__ = "Faiaz Abrar Zaman Pronoy, Sinthia Khandoker"
 __copyright__ = ("Copyright (c) 2024-2026 Faiaz Abrar Zaman Pronoy and Sinthia Khandoker. "
                  "All rights reserved.")

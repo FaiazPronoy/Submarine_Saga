@@ -1,3 +1,14 @@
+# Submarine Saga - Copyright (c) 2024-2026 Faiaz Abrar Zaman Pronoy and
+# Sinthia Khandoker. All rights reserved. See LICENSE.
+"""
+Checks for Submarine Saga.
+
+Loads the game without starting the GLUT main loop, then drives it a frame at
+a time: holds keys, fires torpedoes, takes damage, wins rounds, and makes sure
+the entity lists do not grow for ever.
+
+Run from anywhere:   python tests/test_game.py
+"""
 import os
 import sys
 import random
